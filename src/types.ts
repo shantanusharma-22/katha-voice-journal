@@ -164,4 +164,9 @@ export interface AppSettings {
   syncUrl: string;
   syncToken: string;
   autoCleanAudio: boolean;
+  googleDriveClientId: string;
+  googleDriveAutoBackup: boolean;
+  googleDriveEncrypt: boolean;
+  googleDriveLastBackupAt: number;
+  googleDriveFileId: string;
 }

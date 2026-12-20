@@ -61,6 +61,16 @@ Chrome's built-in Web Speech engine expects one locale per session (`en-IN` for 
 - **Audio cleanup pipeline:** 85 Hz high-pass filter, adaptive silence trimming (compresses pauses over `0.65s` down to `0.26s` breath gaps), and peak loudness normalization (auto-clean toggle in Settings plus one-click **Clean audio** on saved notes).
 - **Editorial landing page (`#landing`):** Warm charcoal-ink Katha design system (**Newsreader**, **Plus Jakarta Sans**, **Noto Sans Devanagari**, **JetBrains Mono**), studio mic hero image, interactive Hinglish/हिन्दी preview card, privacy custody overview, and Local Core vs Pro preview modal.
 
+## Automatic Google Drive backup (`appDataFolder`)
+
+Katha can automatically back up audio and transcripts to your own Google Drive hidden `appDataFolder` (`drive.appdata` scope only — Katha cannot read your other Drive files), with optional client-side **AES-256-GCM** encryption enabled by default. OAuth tokens and encryption passphrases stay in memory only and are never saved to `localStorage`.
+
+1. Open Google Cloud Console → enable **Google Drive API**.
+2. Create an **OAuth Client ID (Web application)** and add your app origin (e.g. `http://localhost:5173`) under **Authorized JavaScript origins**.
+3. In **Settings → Google Drive automatic backup**, paste the Client ID, enter an 8+ character encryption passphrase (if keeping encryption on), click **Connect Google Drive**, and turn on the auto-backup switch.
+
+Changes auto-backup after a 4-second debounce while the session is active, and clearing entries down to zero will not overwrite your cloud backup. Google Identity Services popups work on **Web / PWA**; native sign-in inside the Android APK requires a separate Android OAuth Client ID and native plugin later.
+
 ## Security & data custody
 
 - **Local-first storage:** Recordings and metadata persist in browser/WebView IndexedDB (`vesper-voice-journal` DB name kept for seamless compatibility with earlier saves). Android sets `allowBackup="false"` and `usesCleartextTraffic="false"`.

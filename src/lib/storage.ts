@@ -1,203 +1,122 @@
 import type { AppSettings, JournalEntry, RecapSummary } from '../types';
 
 const DB_NAME = 'vesper-voice-journal';
-const DB_VERSION = 1;
 const STORE_ENTRIES = 'entries';
 const STORE_AUDIO = 'audio';
 const STORE_RECAPS = 'recaps';
 const SETTINGS_KEY = 'vesper.settings.v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  speechLang: 'en-IN',
-  aiProvider: 'none',
-  apiKey: '',
-  aiModel: '',
-  proxyUrl: 'http://127.0.0.1:8787',
-  autoAnalyzeMood: true,
-  samplesCleared: false,
-  reminderEnabled: false,
-  reminderTime: '21:30',
-  lastRemindedDate: '',
-  syncUrl: '',
-  syncToken: '',
-  autoCleanAudio: true,
+  speechLang: 'en-IN', aiProvider: 'none', apiKey: '', aiModel: '',
+  proxyUrl: 'http://127.0.0.1:8787', autoAnalyzeMood: true, samplesCleared: false,
+  reminderEnabled: false, reminderTime: '21:30', lastRemindedDate: '',
+  syncUrl: '', syncToken: '', autoCleanAudio: true,
+  googleDriveClientId: '', googleDriveAutoBackup: false, googleDriveEncrypt: true,
+  googleDriveLastBackupAt: 0, googleDriveFileId: '',
 };
+
+const str = (v: unknown, fb = '') => (typeof v === 'string' ? v : fb);
+const bool = (v: unknown, fb = false) => (typeof v === 'boolean' ? v : fb);
+const num = (v: unknown, fb = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
 
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<Record<keyof AppSettings, unknown>>;
-    const validProviders = new Set(['none', 'proxy', 'gemini', 'openai']);
-    const timeStr =
-      typeof parsed.reminderTime === 'string' && /^\d{2}:\d{2}$/.test(parsed.reminderTime)
-        ? parsed.reminderTime
-        : DEFAULT_SETTINGS.reminderTime;
+    const p = JSON.parse(raw) as Partial<Record<keyof AppSettings, unknown>>;
+    const valid = ['none', 'proxy', 'gemini', 'openai'];
     return {
-      speechLang:
-        typeof parsed.speechLang === 'string' && parsed.speechLang.trim()
-          ? parsed.speechLang
-          : DEFAULT_SETTINGS.speechLang,
-      aiProvider:
-        typeof parsed.aiProvider === 'string' && validProviders.has(parsed.aiProvider)
-          ? (parsed.aiProvider as AppSettings['aiProvider'])
-          : 'none',
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-      aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
-      proxyUrl:
-        typeof parsed.proxyUrl === 'string' && parsed.proxyUrl.trim()
-          ? parsed.proxyUrl
-          : DEFAULT_SETTINGS.proxyUrl,
-      autoAnalyzeMood:
-        typeof parsed.autoAnalyzeMood === 'boolean' ? parsed.autoAnalyzeMood : true,
-      samplesCleared: Boolean(parsed.samplesCleared),
-      reminderEnabled: Boolean(parsed.reminderEnabled),
-      reminderTime: timeStr,
-      lastRemindedDate:
-        typeof parsed.lastRemindedDate === 'string' ? parsed.lastRemindedDate : '',
-      syncUrl: typeof parsed.syncUrl === 'string' ? parsed.syncUrl : '',
-      syncToken: typeof parsed.syncToken === 'string' ? parsed.syncToken : '',
-      autoCleanAudio:
-        typeof parsed.autoCleanAudio === 'boolean' ? parsed.autoCleanAudio : true,
+      speechLang: str(p.speechLang).trim() ? str(p.speechLang) : DEFAULT_SETTINGS.speechLang,
+      aiProvider: valid.includes(str(p.aiProvider)) ? (p.aiProvider as AppSettings['aiProvider']) : 'none',
+      apiKey: str(p.apiKey), aiModel: str(p.aiModel),
+      proxyUrl: str(p.proxyUrl).trim() ? str(p.proxyUrl) : DEFAULT_SETTINGS.proxyUrl,
+      autoAnalyzeMood: bool(p.autoAnalyzeMood, true),
+      samplesCleared: Boolean(p.samplesCleared),
+      reminderEnabled: Boolean(p.reminderEnabled),
+      reminderTime: /^\d{2}:\d{2}$/.test(str(p.reminderTime)) ? str(p.reminderTime) : DEFAULT_SETTINGS.reminderTime,
+      lastRemindedDate: str(p.lastRemindedDate),
+      syncUrl: str(p.syncUrl), syncToken: str(p.syncToken),
+      autoCleanAudio: bool(p.autoCleanAudio, true),
+      googleDriveClientId: str(p.googleDriveClientId),
+      googleDriveAutoBackup: Boolean(p.googleDriveAutoBackup),
+      googleDriveEncrypt: bool(p.googleDriveEncrypt, true),
+      googleDriveLastBackupAt: num(p.googleDriveLastBackupAt),
+      googleDriveFileId: str(p.googleDriveFileId),
     };
-  } catch {
-    return { ...DEFAULT_SETTINGS };
-  }
+  } catch { return { ...DEFAULT_SETTINGS }; }
 }
 
 export function saveSettings(next: AppSettings): void {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
-
 function openDb(): Promise<IDBDatabase> {
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_ENTRIES)) {
-        db.createObjectStore(STORE_ENTRIES, { keyPath: 'date' });
-      }
-      if (!db.objectStoreNames.contains(STORE_AUDIO)) {
-        db.createObjectStore(STORE_AUDIO);
-      }
-      if (!db.objectStoreNames.contains(STORE_RECAPS)) {
-        db.createObjectStore(STORE_RECAPS, { keyPath: 'id' });
-      }
+  return (dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_ENTRIES)) db.createObjectStore(STORE_ENTRIES, { keyPath: 'date' });
+      if (!db.objectStoreNames.contains(STORE_AUDIO)) db.createObjectStore(STORE_AUDIO);
+      if (!db.objectStoreNames.contains(STORE_RECAPS)) db.createObjectStore(STORE_RECAPS, { keyPath: 'id' });
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => {
-      dbPromise = null;
-      reject(request.error);
-    };
-  });
-  return dbPromise;
-}
-
-function reqToPromise<T>(req: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+    req.onerror = () => { dbPromise = null; reject(req.error); };
+  }));
 }
 
-function txDone(tx: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  });
-}
+const reqP = <T,>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const txDone = (tx: IDBTransaction) => new Promise<void>((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); });
 
-export async function getAllEntries(): Promise<JournalEntry[]> {
-  const db = await openDb();
-  const tx = db.transaction(STORE_ENTRIES, 'readonly');
-  const rows = await reqToPromise<JournalEntry[]>(tx.objectStore(STORE_ENTRIES).getAll());
-  return rows.sort((a, b) => (a.date < b.date ? 1 : -1));
-}
-
-export async function saveEntryWithAudio(entry: JournalEntry, audioBlob?: Blob | null): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction([STORE_ENTRIES, STORE_AUDIO], 'readwrite');
-  tx.objectStore(STORE_ENTRIES).put(entry);
-  if (audioBlob) {
-    tx.objectStore(STORE_AUDIO).put(audioBlob, entry.date);
-  }
+async function withTx<T>(stores: string[], mode: IDBTransactionMode, fn: (tx: IDBTransaction) => Promise<T> | void): Promise<T> {
+  const tx = (await openDb()).transaction(stores, mode);
+  const result = await fn(tx);
   await txDone(tx);
+  return result as T;
 }
 
-export async function saveEntriesBatch(
-  entries: JournalEntry[],
-  audioMap?: Map<string, Blob>,
-): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction([STORE_ENTRIES, STORE_AUDIO], 'readwrite');
-  const entryStore = tx.objectStore(STORE_ENTRIES);
-  const audioStore = tx.objectStore(STORE_AUDIO);
-  for (const entry of entries) {
-    entryStore.put(entry);
-    const blob = audioMap?.get(entry.date);
-    if (blob) {
-      audioStore.put(blob, entry.date);
+export const getAllEntries = async (): Promise<JournalEntry[]> =>
+  (await withTx<JournalEntry[]>([STORE_ENTRIES], 'readonly', (tx) => reqP(tx.objectStore(STORE_ENTRIES).getAll())))
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+
+export const saveEntryWithAudio = (entry: JournalEntry, audioBlob?: Blob | null) =>
+  withTx([STORE_ENTRIES, STORE_AUDIO], 'readwrite', (tx) => {
+    tx.objectStore(STORE_ENTRIES).put(entry);
+    if (audioBlob) tx.objectStore(STORE_AUDIO).put(audioBlob, entry.date);
+  });
+
+export const saveEntriesBatch = (entries: JournalEntry[], audioMap?: Map<string, Blob>) =>
+  withTx([STORE_ENTRIES, STORE_AUDIO], 'readwrite', (tx) => {
+    for (const e of entries) {
+      tx.objectStore(STORE_ENTRIES).put(e);
+      const b = audioMap?.get(e.date);
+      if (b) tx.objectStore(STORE_AUDIO).put(b, e.date);
     }
-  }
-  await txDone(tx);
-}
+  });
 
-export async function getAudioBlob(date: string): Promise<Blob | null> {
-  const db = await openDb();
-  const tx = db.transaction(STORE_AUDIO, 'readonly');
-  const result = await reqToPromise<Blob | undefined>(tx.objectStore(STORE_AUDIO).get(date));
-  return result ?? null;
-}
+export const getAudioBlob = async (date: string): Promise<Blob | null> =>
+  (await withTx<Blob | undefined>([STORE_AUDIO], 'readonly', (tx) => reqP(tx.objectStore(STORE_AUDIO).get(date)))) ?? null;
 
-export async function deleteEntry(date: string): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction([STORE_ENTRIES, STORE_AUDIO], 'readwrite');
-  tx.objectStore(STORE_ENTRIES).delete(date);
-  tx.objectStore(STORE_AUDIO).delete(date);
-  await txDone(tx);
-}
+export const deleteEntry = (date: string) =>
+  withTx([STORE_ENTRIES, STORE_AUDIO], 'readwrite', (tx) => {
+    tx.objectStore(STORE_ENTRIES).delete(date);
+    tx.objectStore(STORE_AUDIO).delete(date);
+  });
 
 export async function deleteSampleEntries(): Promise<void> {
-  const entries = await getAllEntries();
-  const samples = entries.filter((e) => e.isSample);
-  if (samples.length === 0) return;
-  const db = await openDb();
-  const tx = db.transaction([STORE_ENTRIES, STORE_AUDIO, STORE_RECAPS], 'readwrite');
-  const entryStore = tx.objectStore(STORE_ENTRIES);
-  const audioStore = tx.objectStore(STORE_AUDIO);
-  for (const s of samples) {
-    entryStore.delete(s.date);
-    audioStore.delete(s.date);
-  }
-  tx.objectStore(STORE_RECAPS).clear();
-  await txDone(tx);
+  const samples = (await getAllEntries()).filter((e) => e.isSample);
+  if (!samples.length) return;
+  await withTx([STORE_ENTRIES, STORE_AUDIO, STORE_RECAPS], 'readwrite', (tx) => {
+    for (const s of samples) { tx.objectStore(STORE_ENTRIES).delete(s.date); tx.objectStore(STORE_AUDIO).delete(s.date); }
+    tx.objectStore(STORE_RECAPS).clear();
+  });
 }
 
-export async function getCachedRecap(id: string): Promise<RecapSummary | null> {
-  const db = await openDb();
-  const tx = db.transaction(STORE_RECAPS, 'readonly');
-  const result = await reqToPromise<RecapSummary | undefined>(tx.objectStore(STORE_RECAPS).get(id));
-  return result ?? null;
-}
+export const getCachedRecap = async (id: string): Promise<RecapSummary | null> =>
+  (await withTx<RecapSummary | undefined>([STORE_RECAPS], 'readonly', (tx) => reqP(tx.objectStore(STORE_RECAPS).get(id)))) ?? null;
 
-export async function saveCachedRecap(recap: RecapSummary): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction(STORE_RECAPS, 'readwrite');
-  tx.objectStore(STORE_RECAPS).put(recap);
-  await txDone(tx);
-}
+export const saveCachedRecap = (recap: RecapSummary) =>
+  withTx([STORE_RECAPS], 'readwrite', (tx) => { tx.objectStore(STORE_RECAPS).put(recap); });
 
-export async function clearCachedRecaps(): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction(STORE_RECAPS, 'readwrite');
-  tx.objectStore(STORE_RECAPS).clear();
-  await txDone(tx);
-}
+export const clearCachedRecaps = () =>
+  withTx([STORE_RECAPS], 'readwrite', (tx) => { tx.objectStore(STORE_RECAPS).clear(); });

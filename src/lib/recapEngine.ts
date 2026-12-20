@@ -97,563 +97,241 @@ const SALIENCE_MARKERS = [
   'stood out', 'worth it', 'learned', 'quietly', 'milestone', 'clicked',
 ];
 
-export function countWords(text: string): number {
-  const cleaned = text.trim();
-  if (!cleaned) return 0;
-  return cleaned.split(/\s+/).length;
-}
+export const countWords = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);
+export const splitSentences = (text: string) => splitTranscriptSentences(text, 20);
 
-export function splitSentences(text: string): string[] {
-  return splitTranscriptSentences(text, 20);
-}
+const topicHits = (norm: string, words: string[]) =>
+  words.reduce((h, w) => { const m = countTermMatches(norm, w, 4); return h + (m > 0 ? (w.includes(' ') ? m * 2 : m) : 0); }, 0);
 
-/** Extracts 1–3 concise theme labels for an individual entry. */
+const dominantOf = (moods: MoodKey[]): MoodKey => {
+  const tally = new Map<MoodKey, number>();
+  moods.forEach((m) => tally.set(m, (tally.get(m) ?? 0) + 1));
+  return Array.from(tally.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'reflective';
+};
+
 export function extractEntryThemes(transcript: string): string[] {
-  const normalized = normalizeJournalText(transcript);
-  if (!normalized.trim()) return [];
-
-  const scored: Array<{ label: string; score: number }> = [];
-  for (const topic of TOPIC_LEXICON) {
-    let hits = 0;
-    for (const w of topic.words) {
-      const m = countTermMatches(normalized, w, 4);
-      if (m > 0) hits += w.includes(' ') ? m * 2 : m;
-    }
-    if (hits > 0) {
-      scored.push({ label: topic.label, score: hits });
-    }
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, 3).map((s) => s.label);
+  const norm = normalizeJournalText(transcript);
+  if (!norm.trim()) return [];
+  return TOPIC_LEXICON.map((t) => ({ label: t.label, score: topicHits(norm, t.words) }))
+    .filter((s) => s.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map((s) => s.label);
 }
 
 function scoreSentenceSalience(sentence: string, mood: MoodKey): { score: number; reason: string } {
   const lower = sentence.toLowerCase();
-  let score = 0;
-  let reason = 'Notable reflection';
-
-  for (const marker of SALIENCE_MARKERS) {
-    if (lower.includes(marker)) {
-      score += 2.6;
-      if (['shipped', 'launched', 'finished', 'decided', 'milestone', 'first time'].includes(marker)) {
-        reason = 'Milestone moment';
-      } else if (['realized', 'learned', 'honest', 'changed', 'turning point'].includes(marker)) {
-        reason = 'Personal insight';
-      } else if (['grateful', 'laughed', 'favorite', 'best part', 'worth it'].includes(marker)) {
-        reason = 'Warm highlight';
-      }
-    }
+  let score = 0, reason = 'Notable reflection';
+  for (const m of SALIENCE_MARKERS) {
+    if (!lower.includes(m)) continue;
+    score += 2.6;
+    if (['shipped', 'launched', 'finished', 'decided', 'milestone', 'first time'].includes(m)) reason = 'Milestone moment';
+    else if (['realized', 'learned', 'honest', 'changed', 'turning point'].includes(m)) reason = 'Personal insight';
+    else if (['grateful', 'laughed', 'favorite', 'best part', 'worth it'].includes(m)) reason = 'Warm highlight';
   }
-
-  for (const kw of MOODS[mood].keywords.slice(0, 12)) {
-    if (lower.includes(kw)) score += 0.9;
-  }
-
+  for (const kw of MOODS[mood].keywords.slice(0, 12)) if (lower.includes(kw)) score += 0.9;
   const words = countWords(sentence);
-  if (words >= 10 && words <= 34) score += 1.5;
-  else if (words > 34) score += 0.6;
-
-  // Mild preference for first-person reflective phrasing
-  if (/\b(i realized|i noticed|i decided|i felt|i finally|we spent|the best)\b/.test(lower)) {
-    score += 1.2;
-  }
-
+  score += words >= 10 && words <= 34 ? 1.5 : words > 34 ? 0.6 : 0;
+  if (/\b(i realized|i noticed|i decided|i felt|i finally|we spent|the best)\b/.test(lower)) score += 1.2;
   return { score, reason };
 }
 
 export function pickEntryHighlight(transcript: string, mood: MoodKey): string {
-  const sentences = splitSentences(transcript);
-  if (sentences.length === 0) return transcript.trim().slice(0, 180);
-  let best = sentences[0];
-  let bestScore = -1;
-  for (const s of sentences) {
-    const { score } = scoreSentenceSalience(s, mood);
-    if (score > bestScore) {
-      bestScore = score;
-      best = s;
-    }
-  }
-  return best;
+  const s = splitSentences(transcript);
+  if (!s.length) return transcript.trim().slice(0, 180);
+  return s.map((t) => ({ t, score: scoreSentenceSalience(t, mood).score })).sort((a, b) => b.score - a.score)[0].t;
 }
 
-export function analyzeTranscript(
-  transcript: string,
-  existingMood?: MoodKey,
-  moodOverride?: boolean,
-  existingCategory?: CategoryKey,
-  categoryOverride?: boolean,
-): {
-  wordCount: number;
-  mood: MoodKey;
-  themes: string[];
-  highlight: string;
-  primaryCategory: CategoryKey;
-  categoryBreakdown: ReturnType<typeof categorizeTranscript>['categoryBreakdown'];
-  categorizedMoments: ReturnType<typeof categorizeTranscript>['categorizedMoments'];
-} {
-  const wordCount = countWords(transcript);
+export function analyzeTranscript(transcript: string, existingMood?: MoodKey, moodOverride?: boolean, existingCategory?: CategoryKey, categoryOverride?: boolean) {
   const mood = moodOverride && existingMood ? existingMood : inferMoodFromText(transcript);
-  const themes = extractEntryThemes(transcript);
-  const highlight = pickEntryHighlight(transcript, mood);
-  const catResult = categorizeTranscript(transcript, existingCategory, categoryOverride);
-  return {
-    wordCount,
-    mood,
-    themes,
-    highlight,
-    primaryCategory: catResult.primaryCategory,
-    categoryBreakdown: catResult.categoryBreakdown,
-    categorizedMoments: catResult.categorizedMoments,
-  };
+  const cat = categorizeTranscript(transcript, existingCategory, categoryOverride);
+  return { wordCount: countWords(transcript), mood, themes: extractEntryThemes(transcript), highlight: pickEntryHighlight(transcript, mood), ...cat };
 }
 
 function buildRecapCategoryBreakdown(entries: JournalEntry[]): RecapCategoryItem[] {
-  if (entries.length === 0) return [];
-  const tally = new Map<
-    CategoryKey,
-    { entryDates: Set<string>; momentCount: number; weight: number; moods: MoodKey[] }
-  >();
-
-  for (const key of CATEGORY_ORDER) {
-    tally.set(key, { entryDates: new Set(), momentCount: 0, weight: 0, moods: [] });
-  }
-
-  for (const entry of entries) {
-    const breakdown =
-      entry.categoryBreakdown && entry.categoryBreakdown.length > 0
-        ? entry.categoryBreakdown
-        : categorizeTranscript(entry.transcript, entry.primaryCategory, entry.categoryOverride)
-            .categoryBreakdown;
-    const moments =
-      entry.categorizedMoments && entry.categorizedMoments.length > 0
-        ? entry.categorizedMoments
-        : categorizeTranscript(entry.transcript, entry.primaryCategory, entry.categoryOverride)
-            .categorizedMoments;
-
-    for (const item of breakdown) {
-      const bucket = tally.get(item.category);
-      if (!bucket) continue;
-      bucket.entryDates.add(entry.date);
-      bucket.weight += item.share;
-      bucket.moods.push(entry.mood);
+  if (!entries.length) return [];
+  const tally = new Map(CATEGORY_ORDER.map((k) => [k, { dates: new Set<string>(), momentCount: 0, weight: 0, moods: [] as MoodKey[] }]));
+  for (const e of entries) {
+    const fallback = !e.categoryBreakdown?.length || !e.categorizedMoments?.length ? categorizeTranscript(e.transcript, e.primaryCategory, e.categoryOverride) : null;
+    for (const item of e.categoryBreakdown?.length ? e.categoryBreakdown : fallback!.categoryBreakdown) {
+      const b = tally.get(item.category);
+      if (b) { b.dates.add(e.date); b.weight += item.share; b.moods.push(e.mood); }
     }
-    for (const m of moments) {
-      const bucket = tally.get(m.category);
-      if (bucket) bucket.momentCount += 1;
+    for (const m of e.categorizedMoments?.length ? e.categorizedMoments : fallback!.categorizedMoments) {
+      const b = tally.get(m.category);
+      if (b) b.momentCount++;
     }
   }
-
   const active = CATEGORY_ORDER.map((category) => {
-    const bucket = tally.get(category)!;
-    const moodCount = new Map<MoodKey, number>();
-    for (const m of bucket.moods) moodCount.set(m, (moodCount.get(m) ?? 0) + 1);
-    let dominantMood: MoodKey = 'reflective';
-    let best = -1;
-    for (const [m, c] of moodCount.entries()) {
-      if (c > best) {
-        best = c;
-        dominantMood = m;
-      }
-    }
-    return {
-      category,
-      entryCount: bucket.entryDates.size,
-      momentCount: bucket.momentCount,
-      weight: bucket.weight,
-      dominantMood,
-    };
-  })
-    .filter((item) => item.entryCount > 0)
-    .sort((a, b) => b.weight - a.weight || b.entryCount - a.entryCount);
-
-  const totalWeight = active.reduce((sum, item) => sum + item.weight, 0) || 1;
-  const maxWeight = Math.max(...active.map((i) => i.weight), 1);
-
-  return active.map((item) => ({
-    category: item.category,
-    entryCount: item.entryCount,
-    momentCount: item.momentCount,
-    percent: Math.round((item.weight / totalWeight) * 100),
-    share: item.weight / maxWeight,
-    dominantMood: item.dominantMood,
-  }));
+    const b = tally.get(category)!;
+    return { category, entryCount: b.dates.size, momentCount: b.momentCount, weight: b.weight, dominantMood: dominantOf(b.moods) };
+  }).filter((i) => i.entryCount > 0).sort((a, b) => b.weight - a.weight || b.entryCount - a.entryCount);
+  const totalW = active.reduce((s, i) => s + i.weight, 0) || 1;
+  const maxW = Math.max(...active.map((i) => i.weight), 1);
+  return active.map((i) => ({ category: i.category, entryCount: i.entryCount, momentCount: i.momentCount, percent: Math.round((i.weight / totalW) * 100), share: i.weight / maxW, dominantMood: i.dominantMood }));
 }
 
 function buildUpcomingPlans(entries: JournalEntry[], maxCount: number): RecapPlanItem[] {
-  const sorted = [...entries].sort((a, b) => (a.date < b.date ? 1 : -1));
   const plans: RecapPlanItem[] = [];
-  for (const entry of sorted) {
-    const moments =
-      entry.categorizedMoments ??
-      categorizeTranscript(entry.transcript, entry.primaryCategory, entry.categoryOverride)
-        .categorizedMoments;
+  for (const e of [...entries].sort((a, b) => (a.date < b.date ? 1 : -1))) {
+    const moments = e.categorizedMoments ?? categorizeTranscript(e.transcript, e.primaryCategory, e.categoryOverride).categorizedMoments;
     for (const m of moments) {
-      if (m.kind === 'plan') {
-        plans.push({ date: entry.date, category: m.category, text: m.text });
-        if (plans.length >= maxCount) return plans;
-      }
+      if (m.kind === 'plan' && plans.push({ date: e.date, category: m.category, text: m.text }) >= maxCount) return plans;
     }
   }
   return plans;
 }
 
-/** Collects recurring themes combining curated semantic buckets and notable raw keywords. */
 function buildRecurringThemes(entries: JournalEntry[]): ThemeItem[] {
-  const topicCounts = new Map<string, { count: number; dates: Set<string>; moods: MoodKey[] }>();
-
-  for (const entry of entries) {
-    const normalized = normalizeJournalText(entry.transcript);
-    for (const topic of TOPIC_LEXICON) {
-      let hits = 0;
-      for (const w of topic.words) {
-        const m = countTermMatches(normalized, w, 4);
-        if (m > 0) hits += w.includes(' ') ? m * 2 : m;
-      }
-      if (hits > 0) {
-        const cur = topicCounts.get(topic.label) ?? { count: 0, dates: new Set<string>(), moods: [] };
-        cur.count += hits;
-        cur.dates.add(entry.date);
-        cur.moods.push(entry.mood);
-        topicCounts.set(topic.label, cur);
-      }
+  const topics = new Map<string, { count: number; dates: Set<string>; moods: MoodKey[] }>();
+  const bump = (label: string, date: string, mood: MoodKey, delta = 1) => {
+    const c = topics.get(label) ?? { count: 0, dates: new Set<string>(), moods: [] };
+    c.count += delta; c.dates.add(date); c.moods.push(mood); topics.set(label, c);
+  };
+  for (const e of entries) {
+    const norm = normalizeJournalText(e.transcript);
+    for (const t of TOPIC_LEXICON) {
+      const hits = topicHits(norm, t.words);
+      if (hits > 0) bump(t.label, e.date, e.mood, hits);
     }
   }
-
-  // Fallback to frequent content nouns/words when entries are sparse or outside lexicon
-  if (topicCounts.size < 3) {
-    const wordMap = new Map<string, { count: number; dates: Set<string>; moods: MoodKey[] }>();
-    for (const entry of entries) {
-      const tokens = entry.transcript
-        .toLowerCase()
-        .replace(/[^\p{L}\p{M}\s'-]/gu, ' ')
-        .split(/\s+/)
-        .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
-      const seenInEntry = new Set<string>();
-      for (const token of tokens) {
-        if (seenInEntry.has(token)) continue;
-        seenInEntry.add(token);
-        const cur = wordMap.get(token) ?? { count: 0, dates: new Set<string>(), moods: [] };
-        cur.count += 1;
-        cur.dates.add(entry.date);
-        cur.moods.push(entry.mood);
-        wordMap.set(token, cur);
+  if (topics.size < 3) {
+    const words = new Map<string, { count: number; dates: Set<string>; moods: MoodKey[] }>();
+    for (const e of entries) {
+      const seen = new Set<string>();
+      for (const tok of e.transcript.toLowerCase().replace(/[^\p{L}\p{M}\s'-]/gu, ' ').split(/\s+/)) {
+        if (tok.length < 3 || STOP_WORDS.has(tok) || seen.has(tok)) continue;
+        seen.add(tok);
+        const c = words.get(tok) ?? { count: 0, dates: new Set<string>(), moods: [] };
+        c.count++; c.dates.add(e.date); c.moods.push(e.mood); words.set(tok, c);
       }
     }
-    for (const [word, info] of wordMap.entries()) {
-      if (info.dates.size >= 2 || entries.length <= 2) {
-        const label = word.charAt(0).toUpperCase() + word.slice(1);
-        if (!topicCounts.has(label)) {
-          topicCounts.set(label, info);
-        }
-      }
+    for (const [w, info] of words) {
+      const lbl = w.charAt(0).toUpperCase() + w.slice(1);
+      if ((info.dates.size >= 2 || entries.length <= 2) && !topics.has(lbl)) topics.set(lbl, info);
     }
   }
-
-  const ranked = Array.from(topicCounts.entries())
-    .map(([label, data]) => {
-      const moodTallies = new Map<MoodKey, number>();
-      for (const m of data.moods) {
-        moodTallies.set(m, (moodTallies.get(m) ?? 0) + 1);
-      }
-      let dominantMood: MoodKey = 'reflective';
-      let maxM = -1;
-      for (const [m, c] of moodTallies.entries()) {
-        if (c > maxM) {
-          maxM = c;
-          dominantMood = m;
-        }
-      }
-      return {
-        label,
-        count: data.dates.size,
-        mentionScore: data.count,
-        entryDates: Array.from(data.dates).sort().reverse(),
-        dominantMood,
-      };
-    })
-    .sort((a, b) => b.count - a.count || b.mentionScore - a.mentionScore)
-    .slice(0, 6);
-
-  const maxCount = Math.max(...ranked.map((r) => r.count), 1);
-  return ranked.map(({ label, count, entryDates, dominantMood }) => ({
-    label,
-    count,
-    entryDates,
-    dominantMood,
-    share: count / maxCount,
-  }));
+  const ranked = Array.from(topics.entries()).map(([label, d]) => ({
+    label, count: d.dates.size, mentionScore: d.count, entryDates: Array.from(d.dates).sort().reverse(), dominantMood: dominantOf(d.moods),
+  })).sort((a, b) => b.count - a.count || b.mentionScore - a.mentionScore).slice(0, 6);
+  const maxC = Math.max(...ranked.map((r) => r.count), 1);
+  return ranked.map(({ mentionScore: _, ...r }) => ({ ...r, share: r.count / maxC }));
 }
 
 function buildKeyMoments(entries: JournalEntry[], maxCount: number): KeyMoment[] {
-  const candidates: Array<KeyMoment & { score: number }> = [];
-  for (const entry of entries) {
-    const sentences = splitSentences(entry.transcript);
-    if (sentences.length === 0) continue;
-    let bestSentence = sentences[0];
-    let bestInfo = scoreSentenceSalience(sentences[0], entry.mood);
-    for (const s of sentences.slice(1)) {
-      const info = scoreSentenceSalience(s, entry.mood);
-      if (info.score > bestInfo.score) {
-        bestInfo = info;
-        bestSentence = s;
-      }
-    }
-    candidates.push({
-      date: entry.date,
-      excerpt: bestSentence,
-      mood: entry.mood,
-      reason: bestInfo.reason,
-      score: bestInfo.score + Math.min(entry.wordCount / 80, 1.2),
-    });
-  }
-
-  candidates.sort((a, b) => b.score - a.score);
-  return candidates.slice(0, maxCount).map(({ date, excerpt, mood, reason }) => ({
-    date,
-    excerpt,
-    mood,
-    reason,
-  }));
+  return entries.flatMap((e) => {
+    const s = splitSentences(e.transcript);
+    if (!s.length) return [];
+    const best = s.map((excerpt) => ({ excerpt, ...scoreSentenceSalience(excerpt, e.mood) })).sort((a, b) => b.score - a.score)[0];
+    return [{ date: e.date, excerpt: best.excerpt, mood: e.mood, reason: best.reason, score: best.score + Math.min(e.wordCount / 80, 1.2) }];
+  }).sort((a, b) => b.score - a.score).slice(0, maxCount).map(({ score: _, ...m }) => m);
 }
 
 function buildMoodBreakdown(entries: JournalEntry[]): MoodBreakdownItem[] {
-  if (entries.length === 0) return [];
+  if (!entries.length) return [];
   const counts = new Map<MoodKey, number>();
-  for (const entry of entries) {
-    counts.set(entry.mood, (counts.get(entry.mood) ?? 0) + 1);
-  }
-  return MOOD_ORDER.map((mood) => {
-    const count = counts.get(mood) ?? 0;
-    return {
-      mood,
-      count,
-      percent: Math.round((count / entries.length) * 100),
-    };
-  })
-    .filter((item) => item.count > 0)
-    .sort((a, b) => b.count - a.count);
+  entries.forEach((e) => counts.set(e.mood, (counts.get(e.mood) ?? 0) + 1));
+  return MOOD_ORDER.map((mood) => ({ mood, count: counts.get(mood) ?? 0, percent: Math.round(((counts.get(mood) ?? 0) / entries.length) * 100) }))
+    .filter((i) => i.count > 0).sort((a, b) => b.count - a.count);
 }
 
-function buildMoodTimeline(
-  entries: JournalEntry[],
-  scope: RecapScope,
-  periodKey: string,
-): MoodPoint[] {
+function buildMoodTimeline(entries: JournalEntry[], scope: RecapScope, periodKey: string): MoodPoint[] {
   if (scope === 'month') {
-    const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : 1));
-    return sorted.map((entry) => ({
-      key: entry.date,
-      label: String(Number(entry.date.slice(8, 10))),
-      fullLabel: formatShortDate(entry.date),
-      valence: MOODS[entry.mood].valence,
-      mood: entry.mood,
-      entryCount: 1,
-      dateToOpen: entry.date,
+    return [...entries].sort((a, b) => (a.date < b.date ? -1 : 1)).map((e) => ({
+      key: e.date, label: String(Number(e.date.slice(8, 10))), fullLabel: formatShortDate(e.date),
+      valence: MOODS[e.mood].valence, mood: e.mood, entryCount: 1, dateToOpen: e.date,
     }));
   }
-
-  // Year scope: aggregate per month that has entries (show all 12 months with data)
   const year = Number(periodKey);
-  const points: MoodPoint[] = [];
-  for (let m = 0; m < 12; m++) {
+  return Array.from({ length: 12 }, (_, m): MoodPoint | null => {
     const mk = formatMonthKey(year, m);
     const slice = entries.filter((e) => e.date.startsWith(`${mk}-`));
-    if (slice.length === 0) continue;
-    const avgValence =
-      slice.reduce((sum, e) => sum + MOODS[e.mood].valence, 0) / slice.length;
-    const breakdown = buildMoodBreakdown(slice);
-    const dominantMood = breakdown[0]?.mood ?? 'reflective';
-    points.push({
-      key: mk,
-      label: getShortMonthName(m),
-      fullLabel: `${getFullMonthName(m)} ${year}`,
-      valence: Number(avgValence.toFixed(2)),
-      mood: dominantMood,
-      entryCount: slice.length,
-      dateToOpen: slice.sort((a, b) => (a.date < b.date ? 1 : -1))[0]?.date,
-    });
-  }
-  return points;
+    if (!slice.length) return null;
+    const avg = slice.reduce((s, e) => s + MOODS[e.mood].valence, 0) / slice.length;
+    return {
+      key: mk, label: getShortMonthName(m), fullLabel: `${getFullMonthName(m)} ${year}`,
+      valence: Number(avg.toFixed(2)), mood: buildMoodBreakdown(slice)[0]?.mood ?? 'reflective',
+      entryCount: slice.length, dateToOpen: [...slice].sort((a, b) => (a.date < b.date ? 1 : -1))[0]?.date,
+    };
+  }).filter((p): p is MoodPoint => p !== null);
 }
 
 function pickClosingPrompt(dominantMood: MoodKey | null, topTheme: string | null): string {
   if (!dominantMood) return 'Record your first voice note on Today to unlock summaries.';
-  const themePhrase = topTheme ? topTheme.toLowerCase().replace(/&/g, 'and') : 'the days ahead';
-  switch (dominantMood) {
-    case 'stressed':
-      return `What could you set down gently around ${themePhrase} in the next chapter?`;
-    case 'low':
-      return `Which quiet habit brought even a small bit of steadiness when energy ran low?`;
-    case 'energized':
-      return `Where does this momentum around ${themePhrase} deserve to go next, and where should you pace yourself?`;
-    case 'grateful':
-      return `Who or what from this stretch do you want to keep closer as the calendar turns?`;
-    case 'grounded':
-      return `Which small habit around ${themePhrase} felt easiest to protect?`;
-    case 'reflective':
-    default:
-      return `Looking back at the threads around ${themePhrase}, what changed quietly without you forcing it?`;
-  }
+  const theme = topTheme ? topTheme.toLowerCase().replace(/&/g, 'and') : 'the days ahead';
+  const prompts: Record<MoodKey, string> = {
+    stressed: `What could you set down gently around ${theme} in the next chapter?`,
+    low: 'Which quiet habit brought even a small bit of steadiness when energy ran low?',
+    energized: `Where does this momentum around ${theme} deserve to go next, and where should you pace yourself?`,
+    grateful: 'Who or what from this stretch do you want to keep closer as the calendar turns?',
+    grounded: `Which small habit around ${theme} felt easiest to protect?`,
+    reflective: `Looking back at the threads around ${theme}, what changed quietly without you forcing it?`,
+  };
+  return prompts[dominantMood];
 }
 
-export function generateLocalRecap(
-  allEntries: JournalEntry[],
-  scope: RecapScope,
-  periodKey: string,
-): RecapSummary {
-  const entries = allEntries
-    .filter((e) => (scope === 'month' ? e.date.startsWith(`${periodKey}-`) : e.date.startsWith(`${periodKey}-`)))
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-
-  const title =
-    scope === 'month'
-      ? (() => {
-          const { year, monthIndex } = parseMonthKey(periodKey);
-          return formatMonthTitle(year, monthIndex);
-        })()
-      : periodKey;
-
-  const totalDaysInPeriod =
-    scope === 'month'
-      ? (() => {
-          const { year, monthIndex } = parseMonthKey(periodKey);
-          return getDaysInMonth(year, monthIndex);
-        })()
-      : getDaysInYear(Number(periodKey));
-
-  // Previous period comparison
-  const prevKey =
-    scope === 'month' ? getPreviousMonthKey(periodKey) : String(Number(periodKey) - 1);
+export function generateLocalRecap(allEntries: JournalEntry[], scope: RecapScope, periodKey: string): RecapSummary {
+  const entries = allEntries.filter((e) => e.date.startsWith(`${periodKey}-`)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const title = scope === 'month' ? formatMonthTitle(parseMonthKey(periodKey).year, parseMonthKey(periodKey).monthIndex) : periodKey;
+  const totalDaysInPeriod = scope === 'month' ? getDaysInMonth(parseMonthKey(periodKey).year, parseMonthKey(periodKey).monthIndex) : getDaysInYear(Number(periodKey));
+  const prevKey = scope === 'month' ? getPreviousMonthKey(periodKey) : String(Number(periodKey) - 1);
   const prevCount = allEntries.filter((e) => e.date.startsWith(`${prevKey}-`)).length;
   const deltaEntries = prevCount > 0 ? entries.length - prevCount : null;
-  const deltaLabel =
-    deltaEntries === null
-      ? null
-      : deltaEntries === 0
-        ? `Same as ${scope === 'month' ? 'last month' : prevKey}`
-        : `${deltaEntries > 0 ? '+' : ''}${deltaEntries} vs ${scope === 'month' ? 'last month' : prevKey}`;
+  const deltaLabel = deltaEntries === null ? null : deltaEntries === 0 ? `Same as ${scope === 'month' ? 'last month' : prevKey}` : `${deltaEntries > 0 ? '+' : ''}${deltaEntries} vs ${scope === 'month' ? 'last month' : prevKey}`;
 
-  if (entries.length === 0) {
+  if (!entries.length) {
     return {
-      id: `${scope}:${periodKey}`,
-      scope,
-      periodKey,
-      title,
-      generatedAt: Date.now(),
-      source: 'local',
-      entryCount: 0,
-      totalDaysInPeriod,
-      totalDurationSec: 0,
-      totalWords: 0,
-      avgDurationSec: 0,
-      longestStreak: 0,
-      activeWeekday: '—',
-      dominantMood: null,
-      deltaEntries,
-      deltaLabel,
+      id: `${scope}:${periodKey}`, scope, periodKey, title, generatedAt: Date.now(), source: 'local',
+      entryCount: 0, totalDaysInPeriod, totalDurationSec: 0, totalWords: 0, avgDurationSec: 0, longestStreak: 0,
+      activeWeekday: '—', dominantMood: null, deltaEntries, deltaLabel,
       headline: `No voice notes recorded in ${title}`,
-      narrative: [
-        `Once you capture entries during ${title}, this recap will highlight the emotional arc, key spoken moments, and recurring themes drawn straight from your transcripts.`,
-      ],
-      moodBreakdown: [],
-      moodTimeline: [],
-      keyMoments: [],
-      themes: [],
-      categoryBreakdown: [],
-      upcomingPlans: [],
+      narrative: [`Once you capture entries during ${title}, this recap will highlight the emotional arc, key spoken moments, and recurring themes drawn straight from your transcripts.`],
+      moodBreakdown: [], moodTimeline: [], keyMoments: [], themes: [], categoryBreakdown: [], upcomingPlans: [],
       closingPrompt: pickClosingPrompt(null, null),
     };
   }
 
-  const totalDurationSec = entries.reduce((sum, e) => sum + e.duration, 0);
-  const totalWords = entries.reduce((sum, e) => sum + e.wordCount, 0);
-  const avgDurationSec = totalDurationSec / entries.length;
+  const totalDurationSec = entries.reduce((s, e) => s + e.duration, 0);
+  const totalWords = entries.reduce((s, e) => s + e.wordCount, 0);
   const longestStreak = computeLongestStreak(entries.map((e) => e.date));
-
-  const weekdayCounts = new Map<string, number>();
-  for (const e of entries) {
-    const day = formatWeekday(e.date);
-    weekdayCounts.set(day, (weekdayCounts.get(day) ?? 0) + 1);
-  }
-  const activeWeekday =
-    Array.from(weekdayCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—';
+  const wdCounts = new Map<string, number>();
+  entries.forEach((e) => wdCounts.set(formatWeekday(e.date), (wdCounts.get(formatWeekday(e.date)) ?? 0) + 1));
+  const activeWeekday = Array.from(wdCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—';
 
   const moodBreakdown = buildMoodBreakdown(entries);
   const dominantMood = moodBreakdown[0]?.mood ?? 'reflective';
-  const secondaryMood = moodBreakdown[1]?.mood ?? null;
-  const moodTimeline = buildMoodTimeline(entries, scope, periodKey);
+  const secondaryLabel = moodBreakdown[1] ? MOODS[moodBreakdown[1].mood].label.toLowerCase() : null;
   const themes = buildRecurringThemes(entries);
-  const keyMoments = buildKeyMoments(entries, scope === 'year' ? 6 : 4);
-  const categoryBreakdown = buildRecapCategoryBreakdown(entries);
-  const upcomingPlans = buildUpcomingPlans(entries, scope === 'year' ? 6 : 4);
-
   const topThemes = themes.slice(0, 3).map((t) => t.label.toLowerCase().replace(/&/g, 'and'));
-  const dominantLabel = MOODS[dominantMood].label.toLowerCase();
-  const secondaryLabel = secondaryMood ? MOODS[secondaryMood].label.toLowerCase() : null;
+  const domLabel = MOODS[dominantMood].label.toLowerCase();
 
-  // Determine arc (early vs late valence)
   const mid = Math.ceil(entries.length / 2);
-  const earlyAvg =
+  const shift = entries.slice(mid).reduce((s, e) => s + MOODS[e.mood].valence, 0) / Math.max(1, entries.length - mid) -
     entries.slice(0, mid).reduce((s, e) => s + MOODS[e.mood].valence, 0) / Math.max(1, mid);
-  const lateAvg =
-    entries.slice(mid).reduce((s, e) => s + MOODS[e.mood].valence, 0) /
-    Math.max(1, entries.length - mid);
-  const shift = lateAvg - earlyAvg;
+  const arcSentence = entries.length >= 4 && shift > 0.45
+    ? 'The period opened heavier and gradually steadied, ending on a lighter, clearer register.'
+    : entries.length >= 4 && shift < -0.45
+      ? 'Energy started high and tapered toward a quieter, more inward stretch near the close.'
+      : 'The tone stayed fairly steady from start to finish.';
 
-  let arcSentence = `The tone stayed fairly steady from start to finish.`;
-  if (entries.length >= 4 && shift > 0.45) {
-    arcSentence = `The period opened heavier and gradually steadied, ending on a lighter, clearer register.`;
-  } else if (entries.length >= 4 && shift < -0.45) {
-    arcSentence = `Energy started high and tapered toward a quieter, more inward stretch near the close.`;
-  }
-
-  const headline =
-    scope === 'month'
-      ? secondaryLabel
-        ? `A mostly ${dominantLabel} month with threads of ${secondaryLabel}`
-        : `A ${dominantLabel} stretch across ${entries.length} ${entries.length === 1 ? 'note' : 'notes'}`
-      : topThemes[0]
-        ? `${title} leaned ${dominantLabel}, anchored by ${topThemes[0]}`
-        : `${title} in ${entries.length} recorded days`;
-
-  const themeLine =
-    topThemes.length === 0
-      ? `Most reflections stayed focused on the immediate rhythm of daily life.`
-      : topThemes.length === 1
-        ? `One subject surfaced repeatedly across your recordings: ${topThemes[0]}.`
-        : `Your voice returned most often to ${topThemes.slice(0, -1).join(', ')} and ${topThemes[topThemes.length - 1]}.`;
-
-  const p1 = `You recorded ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} across ${title}, totaling ${formatDurationHuman(totalDurationSec)} and ${totalWords.toLocaleString()} spoken words. Notes were most likely to land on ${activeWeekday}s, with a longest run of ${longestStreak} consecutive ${longestStreak === 1 ? 'day' : 'days'}.`;
-
-  const p2 = `${MOODS[dominantMood].label} was the most common tone (${moodBreakdown[0]?.percent ?? 0}% of entries)${
-    secondaryLabel ? `, followed by ${secondaryLabel} (${moodBreakdown[1]?.percent ?? 0}%)` : ''
-  }. ${arcSentence} ${themeLine}`;
+  const headline = scope === 'month'
+    ? (secondaryLabel ? `A mostly ${domLabel} month with threads of ${secondaryLabel}` : `A ${domLabel} stretch across ${entries.length} ${entries.length === 1 ? 'note' : 'notes'}`)
+    : (topThemes[0] ? `${title} leaned ${domLabel}, anchored by ${topThemes[0]}` : `${title} in ${entries.length} recorded days`);
+  const themeLine = !topThemes.length
+    ? 'Most reflections stayed focused on the immediate rhythm of daily life.'
+    : topThemes.length === 1
+      ? `One subject surfaced repeatedly across your recordings: ${topThemes[0]}.`
+      : `Your voice returned most often to ${topThemes.slice(0, -1).join(', ')} and ${topThemes[topThemes.length - 1]}.`;
 
   return {
-    id: `${scope}:${periodKey}`,
-    scope,
-    periodKey,
-    title,
-    generatedAt: Date.now(),
-    source: 'local',
-    entryCount: entries.length,
-    totalDaysInPeriod,
-    totalDurationSec,
-    totalWords,
-    avgDurationSec,
-    longestStreak,
-    activeWeekday,
-    dominantMood,
-    deltaEntries,
-    deltaLabel,
-    headline,
-    narrative: [p1, p2],
-    moodBreakdown,
-    moodTimeline,
-    keyMoments,
-    themes,
-    categoryBreakdown,
-    upcomingPlans,
+    id: `${scope}:${periodKey}`, scope, periodKey, title, generatedAt: Date.now(), source: 'local',
+    entryCount: entries.length, totalDaysInPeriod, totalDurationSec, totalWords, avgDurationSec: totalDurationSec / entries.length,
+    longestStreak, activeWeekday, dominantMood, deltaEntries, deltaLabel, headline,
+    narrative: [
+      `You recorded ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} across ${title}, totaling ${formatDurationHuman(totalDurationSec)} and ${totalWords.toLocaleString()} spoken words. Notes were most likely to land on ${activeWeekday}s, with a longest run of ${longestStreak} consecutive ${longestStreak === 1 ? 'day' : 'days'}.`,
+      `${MOODS[dominantMood].label} was the most common tone (${moodBreakdown[0]?.percent ?? 0}% of entries)${secondaryLabel ? `, followed by ${secondaryLabel} (${moodBreakdown[1]?.percent ?? 0}%)` : ''}. ${arcSentence} ${themeLine}`,
+    ],
+    moodBreakdown, moodTimeline: buildMoodTimeline(entries, scope, periodKey),
+    keyMoments: buildKeyMoments(entries, scope === 'year' ? 6 : 4), themes,
+    categoryBreakdown: buildRecapCategoryBreakdown(entries),
+    upcomingPlans: buildUpcomingPlans(entries, scope === 'year' ? 6 : 4),
     closingPrompt: pickClosingPrompt(dominantMood, themes[0]?.label ?? null),
   };
 }

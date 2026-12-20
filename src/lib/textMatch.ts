@@ -5,54 +5,27 @@
  *
  * Standard JS `\b` word boundaries fail on Devanagari characters.
  */
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function normalizeJournalText(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[’‘]/g, "'")
-    .replace(/[-–—]/g, ' ')
-    .replace(/\s+/g, ' ');
-}
+const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const normalizeJournalText = (text: string) =>
+  text.toLowerCase().replace(/[’‘]/g, "'").replace(/[-–—]/g, ' ').replace(/\s+/g, ' ');
 
 export function countTermMatches(normalizedText: string, term: string, cap = 3): number {
   const needle = normalizeJournalText(term).trim();
   if (!needle) return 0;
-
-  // Phrase match (contains space)
   if (needle.includes(' ')) {
-    let idx = 0;
-    let hits = 0;
-    while (hits < cap) {
-      const found = normalizedText.indexOf(needle, idx);
-      if (found === -1) break;
-      hits += 1;
-      idx = found + needle.length;
-    }
+    let idx = 0, hits = 0;
+    while (hits < cap && (idx = normalizedText.indexOf(needle, idx)) !== -1) { hits++; idx += needle.length; }
     return hits;
   }
-
-  // Single token match using Unicode letter/mark/digit boundaries
-  const pattern = new RegExp(
-    `(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(needle)}(?![\\p{L}\\p{M}\\p{N}])`,
-    'gu',
-  );
-  const matches = normalizedText.match(pattern);
-  return matches ? Math.min(matches.length, cap) : 0;
+  const m = normalizedText.match(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(needle)}(?![\\p{L}\\p{M}\\p{N}])`, 'gu'));
+  return m ? Math.min(m.length, cap) : 0;
 }
 
-/** Splits English, Hinglish, and Hindi transcripts into sentences (handles `. ! ? ।`). */
 export function splitTranscriptSentences(text: string, minLength = 14): string[] {
   const cleaned = text.replace(/\s+/g, ' ').trim();
   if (!cleaned) return [];
-  const parts = cleaned
-    .split(/(?<=[.!?।])\s+|(?<=।)(?=\S)/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= minLength);
-  if (parts.length > 0) return parts;
-  return cleaned.length >= Math.min(minLength, 10) ? [cleaned] : [];
+  const parts = cleaned.split(/(?<=[.!?।])\s+|(?<=।)(?=\S)/).map((s) => s.trim()).filter((s) => s.length >= minLength);
+  return parts.length ? parts : cleaned.length >= Math.min(minLength, 10) ? [cleaned] : [];
 }
 
 /** Basic bilingual alias expansion so searching "kaam" or "office" also finds Hindi/English notes. */

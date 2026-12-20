@@ -3,135 +3,20 @@ import { CATEGORIES, MOMENT_KIND_LABELS } from './categories';
 import { formatDuration, formatDurationHuman, formatLongDate } from './dateUtils';
 import { MOODS } from './moods';
 import { analyzeTranscript } from './recapEngine';
-import { sanitizeBaseEntryFields } from './security';
+import { downloadBlob, sanitizeBaseEntryFields } from './security';
 
-function downloadFile(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const saveText = (name: string, text: string, type: string) => downloadBlob(new Blob([text], { type }), name);
+const todayTag = () => new Date().toISOString().slice(0, 10);
 
-export function exportJournalAsJson(entries: JournalEntry[]): void {
-  const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : 1));
-  const payload = {
-    app: 'Katha',
-    exportedAt: new Date().toISOString(),
-    entryCount: sorted.length,
-    entries: sorted.map(({ peaks: _peaks, ...rest }) => rest),
-  };
-  downloadFile(
-    `katha-journal-${new Date().toISOString().slice(0, 10)}.json`,
-    JSON.stringify(payload, null, 2),
-    'application/json',
-  );
-}
-
-export function exportJournalAsMarkdown(entries: JournalEntry[]): void {
-  const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : 1));
-  const sections = sorted.map((entry) => {
-    const cat = entry.primaryCategory ? ` · ${CATEGORIES[entry.primaryCategory].label}` : '';
-    const meta = `${MOODS[entry.mood].label}${cat} · ${formatDuration(entry.duration)} · ${entry.wordCount} words`;
-    const momentsBlock =
-      entry.categorizedMoments && entry.categorizedMoments.length > 0
-        ? [
-            '',
-            '### What happened',
-            ...entry.categorizedMoments.map(
-              (m) => `- **${CATEGORIES[m.category].label}** (${MOMENT_KIND_LABELS[m.kind]}): ${m.text}`,
-            ),
-          ]
-        : [];
-    return [
-      `## ${formatLongDate(entry.date)}`,
-      `*${meta}*`,
-      '',
-      entry.transcript || '(No transcript captured)',
-      ...momentsBlock,
-      '',
-    ].join('\n');
-  });
-  const doc = ['# Katha (कथा) — Daily voice journal', '', ...sections].join('\n');
-  downloadFile(`katha-journal-${new Date().toISOString().slice(0, 10)}.md`, doc, 'text/markdown');
-}
-
-export function exportRecapAsMarkdown(recap: RecapSummary): void {
-  const lines: string[] = [
-    `# ${recap.title} — ${recap.scope === 'year' ? 'Year-end recap' : 'Monthly recap'}`,
-    '',
-    `**${recap.headline}**`,
-    '',
-    `- Entries: ${recap.entryCount} of ${recap.totalDaysInPeriod} days`,
-    `- Speaking time: ${formatDurationHuman(recap.totalDurationSec)}`,
-    `- Spoken words: ${recap.totalWords.toLocaleString()}`,
-    `- Longest streak: ${recap.longestStreak} days`,
-    `- Source: ${recap.source === 'local' ? 'On-device analysis' : recap.source}`,
-    '',
-    ...recap.narrative.flatMap((p) => [p, '']),
-  ];
-
-  if (recap.categoryBreakdown.length > 0) {
-    lines.push('## Life categories', '');
-    for (const c of recap.categoryBreakdown) {
-      lines.push(
-        `- **${CATEGORIES[c.category].label}** — ${c.percent}% (${c.entryCount} ${c.entryCount === 1 ? 'entry' : 'entries'})`,
-      );
-    }
-    lines.push('');
-  }
-
-  if (recap.themes.length > 0) {
-    lines.push('## Recurring themes', '');
-    for (const t of recap.themes) {
-      lines.push(`- **${t.label}** — ${t.count} ${t.count === 1 ? 'entry' : 'entries'} (${MOODS[t.dominantMood].label})`);
-    }
-    lines.push('');
-  }
-
-  if (recap.keyMoments.length > 0) {
-    lines.push('## Key moments', '');
-    for (const m of recap.keyMoments) {
-      lines.push(`- **${formatLongDate(m.date)}** (${MOODS[m.mood].label}): "${m.excerpt}"`);
-    }
-    lines.push('');
-  }
-
-  lines.push('## Reflection', '', recap.closingPrompt, '');
-  downloadFile(
-    `katha-recap-${recap.periodKey}.md`,
-    lines.join('\n'),
-    'text/markdown',
-  );
-}
-
-/** Parses and strictly validates a previously exported Katha/Vesper JSON backup file. */
-export function parseJournalImportJson(
-  rawText: string,
-  existingDatesWithAudio: Set<string>,
-): JournalEntry[] {
-  const parsed = JSON.parse(rawText) as { entries?: unknown };
-  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.entries) ? parsed.entries : null;
-  if (!list) {
-    throw new Error('File does not match Katha JSON backup format');
-  }
-
+export function normalizeImportedEntries(list: unknown[], hasAudio: (date: string) => boolean): JournalEntry[] {
   const out: JournalEntry[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const raw = list[i] as Partial<JournalEntry>;
+  list.forEach((item, i) => {
+    const raw = item as Partial<JournalEntry>;
     const base = sanitizeBaseEntryFields(raw, i);
-    if (!base) continue;
-    const analysis = analyzeTranscript(
-      base.transcript,
-      base.validMood,
-      Boolean(raw.moodOverride && base.validMood),
-      raw.primaryCategory,
-      Boolean(raw.categoryOverride && raw.primaryCategory),
-    );
+    if (!base) return;
+    const moodOverride = Boolean(raw.moodOverride && base.validMood);
+    const categoryOverride = Boolean(raw.categoryOverride && raw.primaryCategory);
+    const a = analyzeTranscript(base.transcript, base.validMood, moodOverride, raw.primaryCategory, categoryOverride);
     out.push({
       date: base.date,
       createdAt: base.createdAt,
@@ -140,23 +25,63 @@ export function parseJournalImportJson(
       mimeType: base.mimeType,
       peaks: base.peaks,
       transcript: base.transcript,
-      wordCount: analysis.wordCount,
+      wordCount: a.wordCount,
       transcriptionStatus: base.transcript ? 'complete' : 'empty',
-      mood: analysis.mood,
-      moodOverride: Boolean(raw.moodOverride && base.validMood),
-      primaryCategory: analysis.primaryCategory,
-      categoryOverride: Boolean(raw.categoryOverride && raw.primaryCategory),
-      categoryBreakdown: analysis.categoryBreakdown,
-      categorizedMoments: analysis.categorizedMoments,
-      themes: analysis.themes,
-      highlight: analysis.highlight,
+      mood: a.mood,
+      moodOverride,
+      primaryCategory: a.primaryCategory,
+      categoryOverride,
+      categoryBreakdown: a.categoryBreakdown,
+      categorizedMoments: a.categorizedMoments,
+      themes: a.themes,
+      highlight: a.highlight,
       isSample: base.isSample,
-      hasAudio: existingDatesWithAudio.has(base.date),
+      hasAudio: hasAudio(base.date),
     });
-  }
+  });
+  return out;
+}
 
-  if (out.length === 0) {
-    throw new Error('No valid journal entries found in file');
-  }
+export function exportJournalAsJson(entries: JournalEntry[]): void {
+  const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const payload = { app: 'Katha', exportedAt: new Date().toISOString(), entryCount: sorted.length, entries: sorted.map(({ peaks: _, ...rest }) => rest) };
+  saveText(`katha-journal-${todayTag()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+}
+
+export function exportJournalAsMarkdown(entries: JournalEntry[]): void {
+  const body = [...entries].sort((a, b) => (a.date < b.date ? -1 : 1)).map((e) => {
+    const cat = e.primaryCategory ? ` · ${CATEGORIES[e.primaryCategory].label}` : '';
+    const moments = e.categorizedMoments?.length
+      ? ['', '### What happened', ...e.categorizedMoments.map((m) => `- **${CATEGORIES[m.category].label}** (${MOMENT_KIND_LABELS[m.kind]}): ${m.text}`)]
+      : [];
+    return [`## ${formatLongDate(e.date)}`, `*${MOODS[e.mood].label}${cat} · ${formatDuration(e.duration)} · ${e.wordCount} words*`, '', e.transcript || '(No transcript captured)', ...moments, ''].join('\n');
+  });
+  saveText(`katha-journal-${todayTag()}.md`, ['# Katha (कथा) — Daily voice journal', '', ...body].join('\n'), 'text/markdown');
+}
+
+export function exportRecapAsMarkdown(r: RecapSummary): void {
+  const lines = [
+    `# ${r.title} — ${r.scope === 'year' ? 'Year-end recap' : 'Monthly recap'}`, '',
+    `**${r.headline}**`, '',
+    `- Entries: ${r.entryCount} of ${r.totalDaysInPeriod} days`,
+    `- Speaking time: ${formatDurationHuman(r.totalDurationSec)}`,
+    `- Spoken words: ${r.totalWords.toLocaleString()}`,
+    `- Longest streak: ${r.longestStreak} days`,
+    `- Source: ${r.source === 'local' ? 'On-device analysis' : r.source}`, '',
+    ...r.narrative.flatMap((p) => [p, '']),
+    ...(r.categoryBreakdown.length ? ['## Life categories', '', ...r.categoryBreakdown.map((c) => `- **${CATEGORIES[c.category].label}** — ${c.percent}% (${c.entryCount} ${c.entryCount === 1 ? 'entry' : 'entries'})`), ''] : []),
+    ...(r.themes.length ? ['## Recurring themes', '', ...r.themes.map((t) => `- **${t.label}** — ${t.count} ${t.count === 1 ? 'entry' : 'entries'} (${MOODS[t.dominantMood].label})`), ''] : []),
+    ...(r.keyMoments.length ? ['## Key moments', '', ...r.keyMoments.map((m) => `- **${formatLongDate(m.date)}** (${MOODS[m.mood].label}): "${m.excerpt}"`), ''] : []),
+    '## Reflection', '', r.closingPrompt, '',
+  ];
+  saveText(`katha-recap-${r.periodKey}.md`, lines.join('\n'), 'text/markdown');
+}
+
+export function parseJournalImportJson(rawText: string, existingDatesWithAudio: Set<string>): JournalEntry[] {
+  const parsed = JSON.parse(rawText) as { entries?: unknown };
+  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.entries) ? parsed.entries : null;
+  if (!list) throw new Error('File does not match Katha JSON backup format');
+  const out = normalizeImportedEntries(list, (d) => existingDatesWithAudio.has(d));
+  if (!out.length) throw new Error('No valid journal entries found in file');
   return out;
 }
