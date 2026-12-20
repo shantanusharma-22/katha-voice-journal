@@ -1,12 +1,16 @@
 # Katha (कथा)
 
-A local-first, voice-only daily journaling app and editorial product web built with React, TypeScript, Vite, and Tailwind CSS. Speak your day in English, Hindi (Devanagari), or Hinglish — turn one quiet voice note into a private, searchable, auto-categorized life archive with calendar browsing, encrypted backups, and playable audio highlight reels.
+A local-first, voice-only daily journaling app for **Web & Android** (plus an editorial product landing page), built with React, TypeScript, Vite, Tailwind CSS, and Capacitor. Speak your day in English, Hindi (Devanagari), or Hinglish — turn one quiet voice note into a private, searchable, auto-categorized life archive with calendar browsing, encrypted backups, and playable audio highlight reels.
 
-- **App:** `http://localhost:5173/` (opens directly to **Today**)
-- **Product Landing Page:** `http://localhost:5173/#landing` (also linked from the **Katha कथा** brand mark and **Overview** in the sidebar)
-- **Repository:** https://github.com/shantanusharma-22/vesper-voice-journal
+## Download (`v2.0.1`)
 
-## Quick start
+- **Android APK (5.14 MB, Android 8.0+ / API 26+):** [katha-voice-journal-v2.0.1.apk](https://github.com/shantanusharma-22/vesper-voice-journal/releases/download/v2.0.1/katha-voice-journal-v2.0.1.apk)
+- **Production Web Bundle (`.zip`):** [katha-voice-journal-v2.0.1-web.zip](https://github.com/shantanusharma-22/vesper-voice-journal/releases/download/v2.0.1/katha-voice-journal-v2.0.1-web.zip)
+- **All Releases:** https://github.com/shantanusharma-22/vesper-voice-journal/releases
+
+> **Installing the Android APK:** Download `katha-voice-journal-v2.0.1.apk` on your phone, tap it, and enable **Install unknown apps** when prompted. The APK is signed with a debug keystore for easy sideloading; use a private release keystore via GitHub Secrets before publishing to Google Play.
+
+## Quick start (Web)
 
 Double-click `start-vesper.cmd` on Windows, or run in a terminal:
 
@@ -15,40 +19,56 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173/` in **Google Chrome** or **Microsoft Edge** for live Web Speech API transcription and `MediaRecorder` playback.
+- **Journal app:** `http://localhost:5173/` (opens directly to **Today**)
+- **Editorial landing page:** `http://localhost:5173/#landing` (also linked from the **Katha कथा** brand mark and **Overview** in the sidebar)
 
-## Build, check & preview
+Use **Google Chrome** or **Microsoft Edge** for live Web Speech API transcription and `MediaRecorder` playback.
+
+## Build, check & Android sync
 
 ```bash
-npm run typecheck
-npm run build
-npm run preview
+npm run typecheck      # TypeScript check
+npm run check:proxy    # Syntax check for local transcription proxy
+npm run build          # Production build into dist/
+npm run preview        # Serve dist/ locally (required to test sw.js)
+npm run android:sync   # Build dist/ and sync into the Capacitor android/ project
 ```
+
+Every Git tag matching `v*` triggers `.github/workflows/android-apk.yml` (Node 24 + JDK 21 + Android SDK) to build and attach both `katha-voice-journal-<tag>.apk` and `katha-voice-journal-<tag>-web.zip` to the GitHub Release automatically.
 
 ## Optional local mixed-language transcription proxy
 
 Chrome's built-in Web Speech engine expects one locale per session (`en-IN` for English/Hinglish Latin text or `hi-IN` for Devanagari Hindi). For seamless mid-sentence English + Hindi/Hinglish code-switching (and to keep API keys out of the browser):
 
 1. Copy `.env.example` to `.env` and configure one provider:
-   - `LOCAL_WHISPER_URL` (fully offline Faster-Whisper / `whisper.cpp` server)
-   - `GEMINI_API_KEY` (Google Gemini audio transcription + recaps)
-   - `OPENAI_API_KEY` (OpenAI Whisper + recaps)
+   - `LOCAL_WHISPER_URL` — fully offline Faster-Whisper / `whisper.cpp` server
+   - `GEMINI_API_KEY` — Google Gemini audio transcription + recaps
+   - `OPENAI_API_KEY` — OpenAI Whisper + recaps
 2. Start the proxy (`127.0.0.1:8787`):
    ```bash
    npm run server
    ```
 3. In **Settings → Optional AI recap provider**, select **Local proxy** and click **Test proxy**.
 
-## Key features (`v2.0.0`)
+## Key features
 
-- **Voice-first daily capture:** Prominent circular record/stop button (`R`), live `AnalyserNode` waveform meter, pause/resume/discard, rotating English/Hinglish evening prompts, and **Add to note** seamless WAV segment merging.
+- **Voice-first daily capture:** Prominent circular record/stop button (`R`), live `AnalyserNode` waveform meter, pause/resume/discard, rotating English/Hinglish evening prompts, and **Add to note** seamless WAV segment merging (preserves earlier audio safely if decoding fails).
 - **English, Hindi & Hinglish:** One-tap `en-IN` / `hi-IN` switch (works mid-recording), Unicode-safe Devanagari matching, `।` sentence splitting, Hindi/Hinglish stopwords, and bilingual search aliases.
 - **Auto-categorization:** Sorts entries and individual sentences across 8 life areas (`Work & career`, `People & relationships`, `Health & movement`, `Home & errands`, `Mind & reflection`, `Learning & craft`, `Plans & finances`, `Rest & leisure`) and tags each moment as **Happened**, **Plan**, or **Reflection**.
-- **Calendar, voice search & Ask my journal:** `Mon–Sun` month grid with inline durations and `Category | Mood` dot coloring, 14-day cadence strip, **Worth revisiting** memory resurfacing, `Ctrl+K` hands-free voice search, and **Ask** Q&A with clickable date citations.
-- **Recaps & highlight reels:** Monthly and year-end summaries with interactive Mood arc chart, recurring themes, **People mentioned**, **Plans & intentions**, offline read-aloud (`Listen`), Markdown export, and stitched downloadable audio reels (`vesper-reel-<period>.wav`).
-- **Local-first custody & privacy:** IndexedDB storage (database name kept as `vesper-voice-journal` for seamless compatibility with earlier saves), full audio `.zip` export/import, JSON/Markdown export/import, **AES-256-GCM** encrypted vault + optional WebDAV/HTTP push/pull, salted SHA-256 PIN + WebAuthn biometric lock, and 85 Hz high-pass / silence-trimming / loudness normalization audio cleanup.
-- **PWA & nightly reminders:** Standalone web manifest, offline shell service worker (`public/sw.js` in production builds), and configurable evening reminder notifications.
-- **Editorial landing page (`#landing`):** Warm charcoal-ink Katha design system (**Newsreader**, **Plus Jakarta Sans**, **Noto Sans Devanagari**, **JetBrains Mono**), studio condenser-mic hero photo, interactive Hinglish/हिन्दी preview card, privacy custody overview, and Local Core vs Pro preview modal.
+- **Calendar, Search & Ask my journal:** `Mon–Sun` month grid with inline durations and `Category | Mood` dot coloring, 14-day cadence strip, **Worth revisiting** memory resurfacing, `Ctrl+K` hands-free voice search, and **Ask** Q&A (available in both `Ctrl+K` and Recaps) with clickable date citations.
+- **Recaps & highlight reels:** Monthly and year-end summaries with interactive Mood arc chart, recurring themes, **People mentioned**, **Plans & intentions**, offline read-aloud (`Listen`), Markdown export, and stitched downloadable WAV highlight reels.
+- **Android & PWA support:** Capacitor 8 Android app (`app.katha.journal`) with microphone/notification permissions, dark charcoal-ink launch theme, vector launcher icon, standalone web manifest, offline shell service worker (`katha-shell-v2`), and configurable evening reminder notifications.
+- **Audio cleanup pipeline:** 85 Hz high-pass filter, adaptive silence trimming (compresses pauses over `0.65s` down to `0.26s` breath gaps), and peak loudness normalization (auto-clean toggle in Settings plus one-click **Clean audio** on saved notes).
+- **Editorial landing page (`#landing`):** Warm charcoal-ink Katha design system (**Newsreader**, **Plus Jakarta Sans**, **Noto Sans Devanagari**, **JetBrains Mono**), studio mic hero image, interactive Hinglish/हिन्दी preview card, privacy custody overview, and Local Core vs Pro preview modal.
+
+## Security & data custody
+
+- **Local-first storage:** Recordings and metadata persist in browser/WebView IndexedDB (`vesper-voice-journal` DB name kept for seamless compatibility with earlier saves). Android sets `allowBackup="false"` and `usesCleartextTraffic="false"`.
+- **Hard privacy lock:** Optional 4–6 digit PIN (salted **PBKDF2-SHA256**, 150,000 iterations, constant-time compare, exponential cooldown after 5 wrong tries) plus WebAuthn platform biometrics and 5-minute background auto-lock. While locked, all journal DOM, audio, modals, shortcuts, and reminders are unmounted.
+- **Encrypted & open backups:** Full `.zip` audio export/import (bounds-checked, traversal-safe, zip-bomb capped, **CRC-32 verified**), **AES-256-GCM** encrypted `.vesper.enc` vault (`PBKDF2-SHA256` with enforced `100k–2M` iteration bounds, 8+ char passphrase) with optional `https://` WebDAV sync, and validated JSON/Markdown import/export.
+- **Hardened local proxy:** Validates loopback `Host` header (DNS-rebinding defense), enforces loopback `Origin` and `Content-Type: application/json` on `POST` (CSRF defense), sets `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, caps request/prompt sizes, allowlists audio MIME types, and enforces 60s upstream timeouts.
+
+> Keeping direct Gemini/OpenAI keys in browser `localStorage` exposes them to scripts on the same origin; use `npm run server` with `.env` to keep keys out of the browser.
 
 ## Keyboard shortcuts
 
