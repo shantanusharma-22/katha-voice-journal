@@ -70,8 +70,9 @@ Chrome's built-in Web Speech engine expects one locale per session (`en-IN` for 
 Katha can automatically back up audio and transcripts to your own Google Drive hidden `appDataFolder` (`drive.appdata` scope only — Katha cannot read your other Drive files), with optional client-side **AES-256-GCM** encryption enabled by default. OAuth tokens and encryption passphrases stay in memory only and are never saved to `localStorage`.
 
 1. Open Google Cloud Console → enable **Google Drive API**.
-2. Create an **OAuth Client ID (Web application)** and add your app origin (e.g. `http://localhost:5173`) under **Authorized JavaScript origins**.
-3. In **Settings → Google Drive automatic backup**, paste the Client ID, enter an 8+ character encryption passphrase (if keeping encryption on), click **Connect Google Drive**, and turn on the auto-backup switch.
+2. Create an **OAuth Client ID (Web application)**, leave **Use this client for an AI-powered agent** unchecked, and add your app origin(s) under **Authorized JavaScript origins**. For Vercel, register the **stable project alias** `https://katha-voice-journal.vercel.app` (it never changes; the per-deploy hashed URLs like `katha-voice-journal-<hash>-…` do, and a registered hash stops matching after the next deploy — that mismatch is exactly the `Error 400: origin_mismatch`). Add `http://localhost:5173` for local dev. The in-app Settings screen shows the exact live origin to copy.
+3. Under **Google Auth Platform → Audience → Test users**, add your Google email (required while publishing status is **Testing** to avoid `Error 403: access_denied`).
+4. In **Settings → Google Drive automatic backup**, paste the Client ID, enter an 8+ character encryption passphrase (if keeping encryption on), click **Connect Google Drive**, and turn on the auto-backup switch.
 
 Changes auto-backup after a 4-second debounce while the session is active, and clearing entries down to zero will not overwrite your cloud backup. Google Identity Services is preloaded at startup and the OAuth popup opens synchronously with the **Connect Google Drive** click (keeping it inside the browser's user-activation window so popup blockers don't drop it). Popups work on **Web / PWA**; native sign-in inside the Android APK requires a separate Android OAuth Client ID and native plugin later.
 
