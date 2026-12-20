@@ -2,13 +2,13 @@
 
 A local-first, voice-only daily journaling app for **Web & Android** (plus an editorial product landing page), built with React, TypeScript, Vite, Tailwind CSS, and Capacitor. Speak your day in English, Hindi (Devanagari), or Hinglish — turn one quiet voice note into a private, searchable, auto-categorized life archive with calendar browsing, encrypted backups, and playable audio highlight reels.
 
-## Download (`v2.0.1`)
+## Download (`v2.1.0`)
 
-- **Android APK (5.14 MB, Android 8.0+ / API 26+):** [katha-voice-journal-v2.0.1.apk](https://github.com/shantanusharma-22/katha-voice-journal/releases/download/v2.0.1/katha-voice-journal-v2.0.1.apk)
-- **Production Web Bundle (`.zip`):** [katha-voice-journal-v2.0.1-web.zip](https://github.com/shantanusharma-22/katha-voice-journal/releases/download/v2.0.1/katha-voice-journal-v2.0.1-web.zip)
+- **Android APK (Android 8.0+ / API 26+):** [katha-voice-journal-v2.1.0.apk](https://github.com/shantanusharma-22/katha-voice-journal/releases/download/v2.1.0/katha-voice-journal-v2.1.0.apk)
+- **Production Web Bundle (`.zip`):** [katha-voice-journal-v2.1.0-web.zip](https://github.com/shantanusharma-22/katha-voice-journal/releases/download/v2.1.0/katha-voice-journal-v2.1.0-web.zip)
 - **All Releases:** https://github.com/shantanusharma-22/katha-voice-journal/releases
 
-> **Installing the Android APK:** Download `katha-voice-journal-v2.0.1.apk` on your phone, tap it, and enable **Install unknown apps** when prompted. The APK is signed with a debug keystore for easy sideloading; use a private release keystore via GitHub Secrets before publishing to Google Play.
+> **Installing the Android APK:** Download `katha-voice-journal-v2.1.0.apk` on your phone, tap it, and enable **Install unknown apps** when prompted. The APK is signed with a debug keystore for easy sideloading; use a private release keystore via GitHub Secrets before publishing to Google Play.
 
 ## Quick start (Web)
 
@@ -35,6 +35,10 @@ npm run android:sync   # Build dist/ and sync into the Capacitor android/ projec
 ```
 
 Every Git tag matching `v*` triggers `.github/workflows/android-apk.yml` (Node 24 + JDK 21 + Android SDK) to build and attach both `katha-voice-journal-<tag>.apk` and `katha-voice-journal-<tag>-web.zip` to the GitHub Release automatically.
+
+## Deploy to Vercel
+
+Katha ships a `vercel.json` (Vite framework, `dist/` output, SPA rewrites) plus security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, strict `Referrer-Policy`, `Permissions-Policy` limited to `microphone=(self)`), and `Cache-Control` rules that never cache `/sw.js` and pin `/assets/*` for a year. Connect the repo in Vercel — every push deploys the web build. Note: the local transcription proxy (`npm run server`) is a Node process outside the browser and is not part of the static deploy; the app works fully without it.
 
 ## Optional local mixed-language transcription proxy
 
@@ -69,7 +73,7 @@ Katha can automatically back up audio and transcripts to your own Google Drive h
 2. Create an **OAuth Client ID (Web application)** and add your app origin (e.g. `http://localhost:5173`) under **Authorized JavaScript origins**.
 3. In **Settings → Google Drive automatic backup**, paste the Client ID, enter an 8+ character encryption passphrase (if keeping encryption on), click **Connect Google Drive**, and turn on the auto-backup switch.
 
-Changes auto-backup after a 4-second debounce while the session is active, and clearing entries down to zero will not overwrite your cloud backup. Google Identity Services popups work on **Web / PWA**; native sign-in inside the Android APK requires a separate Android OAuth Client ID and native plugin later.
+Changes auto-backup after a 4-second debounce while the session is active, and clearing entries down to zero will not overwrite your cloud backup. Google Identity Services is preloaded at startup and the OAuth popup opens synchronously with the **Connect Google Drive** click (keeping it inside the browser's user-activation window so popup blockers don't drop it). Popups work on **Web / PWA**; native sign-in inside the Android APK requires a separate Android OAuth Client ID and native plugin later.
 
 ## Security & data custody
 

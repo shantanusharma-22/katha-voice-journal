@@ -1,6 +1,6 @@
 {
   "name": "katha-voice-journal",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
   "description": "Katha (कथा) — Local-first, bilingual (English, Hindi & Hinglish) voice-only daily journal with editorial landing page, auto-categorization, encrypted backups, and audio highlight reels.",
   "type": "module",
