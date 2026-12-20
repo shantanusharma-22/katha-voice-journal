@@ -1,0 +1,6 @@
+android
+server
+.github
+*.cmd
+.env
+.env.*

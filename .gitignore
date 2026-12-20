@@ -27,3 +27,6 @@ vesper-backup-*.zip
 vesper-journal-*.json
 vesper-journal-*.md
 vesper-reel-*.wav
+
+# Vercel CLI link
+.vercel
