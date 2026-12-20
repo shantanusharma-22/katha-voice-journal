@@ -142,7 +142,7 @@ export function CalendarView({
           <p className="font-mono-num text-[12px] text-[var(--text-muted)]">
             Calendar
           </p>
-          <h1 className="mt-1 text-[28px] sm:text-[32px] font-medium tracking-[-0.02em] text-[var(--text-primary)] leading-[1.15]">
+          <h1 className="mt-1 font-display text-[30px] sm:text-[34px] font-medium tracking-[-0.015em] text-[var(--text-primary)] leading-[1.15]">
             {formatMonthTitle(viewMonth.year, viewMonth.monthIndex)}
           </h1>
         </div>
@@ -247,7 +247,7 @@ export function CalendarView({
         </div>
       )}
 
-      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] items-start">
+      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(360px,460px)_minmax(0,1fr)] items-start">
         {/* Calendar month grid */}
         <section className="surface-card rounded-[16px] p-4 sm:p-5">
           <div className="grid grid-cols-7 gap-1 pb-2 text-center">
@@ -288,42 +288,41 @@ export function CalendarView({
                       ? `${formatLongDate(dateKey)} · ${CATEGORIES[catKey].label} · ${MOODS[entry.mood].label} · ${formatDuration(entry.duration)}`
                       : formatLongDate(dateKey)
                   }
-                  className={`relative flex h-11 flex-col items-center justify-center rounded-[8px] border transition-colors cursor-pointer ${
+                  className={`relative flex h-12 sm:h-15 flex-col items-start justify-between rounded-[8px] border p-1.5 sm:p-2 text-left transition-colors cursor-pointer ${
                     isSelected
-                      ? 'border-[var(--accent)]/60 bg-[var(--bg-raised)] text-[var(--text-primary)]'
+                      ? 'border-[var(--accent)] bg-[var(--bg-raised)] text-[var(--text-primary)]'
                       : entry && inMonth && !dimmed
-                        ? 'border-transparent bg-[var(--bg-canvas)]/70 text-[var(--text-primary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-raised)]/80'
+                        ? 'border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 text-[var(--text-primary)] hover:border-[var(--accent)]/60 hover:bg-[var(--bg-raised)]/80'
                         : inMonth
-                          ? 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-raised)]/50'
-                          : 'border-transparent text-[var(--text-muted)]/45 hover:bg-[var(--bg-raised)]/40'
-                  } ${dimmed ? 'opacity-35' : ''}`}
-                  style={
-                    isSelected
-                      ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)' }
-                      : undefined
-                  }
+                          ? 'border-[var(--border-hairline)]/45 text-[var(--text-secondary)] hover:bg-[var(--bg-raised)]/50'
+                          : 'border-transparent text-[var(--text-muted)]/40 hover:bg-[var(--bg-raised)]/40'
+                  } ${dimmed ? 'opacity-30' : ''}`}
                 >
                   <span
-                    className={`font-mono-num text-[13px] leading-none ${
+                    className={`font-mono-num text-[11.5px] leading-none ${
                       isToday && !isSelected ? 'text-[var(--accent)] font-medium' : ''
                     }`}
                   >
                     {day}
                   </span>
-                  <span className="mt-1.5 h-1.5 w-1.5 rounded-full">
-                    {entry && (
-                      <span
-                        className="block h-1.5 w-1.5 rounded-full"
-                        style={{
-                          backgroundColor: dotColor,
-                          opacity: inMonth ? 1 : 0.45,
-                        }}
-                      />
-                    )}
-                    {!entry && isToday && (
-                      <span className="block h-1 w-1 rounded-full bg-[var(--accent)]/60 mx-auto" />
-                    )}
-                  </span>
+                  <div className="flex w-full items-center justify-between gap-1">
+                    {entry ? (
+                      <>
+                        <span
+                          className="block h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: dotColor,
+                            opacity: inMonth ? 1 : 0.45,
+                          }}
+                        />
+                        <span className="hidden sm:inline font-mono-num text-[9.5px] leading-none text-[var(--text-muted)]">
+                          {Math.floor(entry.duration / 60)}:{String(Math.round(entry.duration % 60)).padStart(2, '0')}
+                        </span>
+                      </>
+                    ) : isToday ? (
+                      <span className="block h-1.5 w-1.5 rounded-full bg-[var(--accent)]/70" />
+                    ) : null}
+                  </div>
                 </button>
               );
             })}

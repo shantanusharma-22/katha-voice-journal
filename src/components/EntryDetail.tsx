@@ -130,7 +130,7 @@ export function EntryDetail({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-[18px] font-medium tracking-[-0.01em] text-[var(--text-primary)]">
+            <h2 className="font-display text-[22px] font-medium tracking-[-0.01em] text-[var(--text-primary)]">
               {formatLongDate(entry.date)}
             </h2>
             {entry.isSample && (

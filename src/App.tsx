@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
+  Home,
   Lock,
   Mic,
   Search,
@@ -49,12 +50,13 @@ import { RecapsView } from './components/RecapsView';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { LockScreen } from './components/LockScreen';
+import { LandingView } from './components/LandingView';
 import { loadLockConfig, type LockConfig } from './lib/privacyLock';
 
 function BrandMark() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="12" r="8.5" stroke="rgba(237,237,237,0.3)" strokeWidth="1.5" />
+      <circle cx="12" cy="12" r="8.5" stroke="#8c7e71" strokeWidth="1.5" />
       <circle cx="12" cy="12" r="3" fill="#e09a4e" />
     </svg>
   );
@@ -65,6 +67,13 @@ export default function App() {
   const todayDate = useMemo(() => parseDateKey(todayKey), [todayKey]);
 
   const [tab, setTab] = useState<TabId>('today');
+  const [showLanding, setShowLanding] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.hash === '#landing' ||
+      new URLSearchParams(window.location.search).get('view') === 'landing'
+    );
+  });
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
@@ -659,17 +668,45 @@ export default function App() {
 
   const sampleCount = entries.filter((e) => e.isSample).length;
 
+  if (showLanding) {
+    return (
+      <LandingView
+        entries={entries}
+        onLaunchApp={() => {
+          setShowLanding(false);
+          if (window.location.hash === '#landing') {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+          setTab('today');
+        }}
+        onOpenRecaps={() => {
+          setShowLanding(false);
+          if (window.location.hash === '#landing') {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+          setTab('recaps');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-[100dvh] bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop sidebar rail */}
       <aside className="hidden md:flex w-[248px] shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-4 py-5 sticky top-0 h-[100dvh]">
-        {/* Brand */}
-        <div className="flex items-center gap-2.5 px-2">
+        {/* Brand (click to open Katha landing page) */}
+        <button
+          type="button"
+          onClick={() => setShowLanding(true)}
+          title="View Katha product page"
+          className="flex items-center gap-2 px-2 text-left hover:opacity-85 transition-opacity cursor-pointer"
+        >
           <BrandMark />
-          <span className="text-[16px] font-medium tracking-[-0.015em] text-[var(--text-primary)]">
-            Vesper
+          <span className="text-[15.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+            Katha
           </span>
-        </div>
+          <span className="text-[12px] text-[var(--text-secondary)]">कथा</span>
+        </button>
 
         {/* Search trigger */}
         <button
@@ -755,6 +792,14 @@ export default function App() {
           )}
           <button
             type="button"
+            onClick={() => setShowLanding(true)}
+            className="flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            <Home className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
+            <span>Overview</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setSettingsOpen(true)}
             className="flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           >
@@ -768,10 +813,15 @@ export default function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile top header */}
         <header className="flex md:hidden items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-4 h-14 shrink-0">
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowLanding(true)}
+            className="flex items-center gap-2 cursor-pointer"
+          >
             <BrandMark />
-            <span className="text-[15px] font-medium text-[var(--text-primary)]">Vesper</span>
-          </div>
+            <span className="text-[15px] font-semibold text-[var(--text-primary)]">Katha</span>
+            <span className="text-[11.5px] text-[var(--text-secondary)]">कथा</span>
+          </button>
           <div className="flex items-center gap-1">
             <button
               type="button"

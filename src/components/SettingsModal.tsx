@@ -171,7 +171,7 @@ export function SettingsModal({
                   Nightly voice reminder
                 </h3>
                 <p className="mt-1 text-[12px] text-[var(--text-muted)]">
-                  Alerts you once per evening when today’s note is still open. Fires while Vesper is open or installed as a PWA.
+                  Alerts you once per evening when today’s note is still open. Fires while Katha is open or installed as a PWA.
                 </p>
               </div>
               <button
@@ -387,7 +387,7 @@ export function SettingsModal({
               Privacy lock
             </h3>
             <p className="mt-1 text-[12px] text-[var(--text-muted)]">
-              Require a 4–6 digit PIN (stored only as a salted SHA-256 hash) or device biometrics when reopening Vesper.
+              Require a 4–6 digit PIN (stored only as a salted SHA-256 hash) or device biometrics when reopening Katha.
             </p>
 
             <div className="mt-3 flex flex-wrap items-center gap-2">

@@ -315,7 +315,7 @@ export function TodayView({
           <p className="font-mono-num text-[12px] text-[var(--text-muted)]">
             {formatWeekday(todayKey)} · {todayKey}
           </p>
-          <h1 className="mt-1 text-[28px] sm:text-[32px] font-medium tracking-[-0.02em] text-[var(--text-primary)] leading-[1.15]">
+          <h1 className="mt-1 font-display text-[30px] sm:text-[34px] font-medium tracking-[-0.015em] text-[var(--text-primary)] leading-[1.15]">
             {formatLongDate(todayKey).replace(/^[^,]+,\s*/, '')}
           </h1>
         </div>
@@ -412,20 +412,20 @@ export function TodayView({
               )}
             </div>
 
-            {/* Quiet rotating daily prompt */}
+            {/* Quiet editorial reflection prompt (borderless inline shuffle) */}
             {phase === 'idle' && recordMode !== 'replace' && (
-              <div className="mt-4 flex max-w-[460px] items-center justify-center gap-2 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 px-3.5 py-2">
-                <p className="text-[13px] text-[var(--text-secondary)]">
-                  {promptText}
+              <div className="mt-3 flex max-w-[520px] items-center justify-center gap-2">
+                <p className="font-display italic text-[17px] leading-[1.45] text-[var(--text-primary)]/90">
+                  “{promptText}”
                 </p>
                 <button
                   type="button"
                   onClick={() => setPromptIdx((i) => (i + 1) % DAILY_PROMPTS.length)}
                   aria-label="Next reflection prompt"
                   title="Another prompt"
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-[var(--text-muted)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                 >
-                  <Shuffle className="h-3 w-3" strokeWidth={1.5} />
+                  <Shuffle className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </button>
               </div>
             )}
@@ -661,53 +661,53 @@ export function TodayView({
         </div>
       )}
 
-      {/* Resurfaced older memory */}
+      {/* Resurfaced older memory (quiet editorial hairline rule) */}
       {resurfaced && !isActive && (
-        <section className="mt-6">
+        <section className="mt-8">
           <button
             type="button"
             onClick={() => onOpenEntry(resurfaced.entry.date)}
-            className="group surface-card flex w-full flex-col gap-2 rounded-[14px] px-5 py-4 text-left hover:border-[var(--border-subtle)] transition-colors cursor-pointer"
+            className="group -mx-2 flex w-[calc(100%+16px)] flex-col gap-1.5 rounded-[8px] border-t border-b border-[var(--border-hairline)] px-2 py-4 text-left hover:bg-[var(--bg-card)] transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between gap-2 text-[12px]">
               <div className="flex items-center gap-2">
                 <span
-                  className="h-1.5 w-1.5 rounded-full"
+                  className="h-2 w-2 rounded-full"
                   style={{
                     backgroundColor: resurfaced.entry.primaryCategory
                       ? CATEGORIES[resurfaced.entry.primaryCategory].color
                       : MOODS[resurfaced.entry.mood].color,
                   }}
                 />
-                <span className="text-[var(--text-muted)]">{resurfaced.label}</span>
-                <span className="font-mono-num text-[var(--text-secondary)]">
+                <span className="text-[var(--text-secondary)]">{resurfaced.label}</span>
+                <span className="font-mono-num text-[var(--text-muted)]">
                   · {formatShortDate(resurfaced.entry.date)}
                 </span>
               </div>
-              <span className="flex items-center gap-1 text-[12px] text-[var(--text-muted)] group-hover:text-[var(--accent)] transition-colors">
+              <span className="flex items-center gap-1 text-[12px] text-[var(--accent)]">
                 <span>Listen</span>
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
               </span>
             </div>
-            <p className="text-[13.5px] leading-relaxed text-[var(--text-primary)]/90">
+            <p className="text-[14px] leading-relaxed text-[var(--text-primary)]">
               “{resurfaced.entry.highlight || resurfaced.entry.transcript}”
             </p>
           </button>
         </section>
       )}
 
-      {/* Recent entries strip */}
+      {/* Recent entries strip (borderless hairline rows) */}
       {recentEntries.length > 0 && (
         <section className="mt-8">
           <div className="flex items-center justify-between pb-3">
-            <h2 className="text-[13px] font-medium text-[var(--text-secondary)]">
+            <h2 className="text-[14px] font-semibold text-[var(--text-secondary)]">
               Recent notes
             </h2>
             <span className="font-mono-num text-[12px] text-[var(--text-muted)]">
               {recentEntries.length} shown
             </span>
           </div>
-          <div className="divide-y divide-[var(--border-hairline)] rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-card)] overflow-hidden">
+          <div className="divide-y divide-[var(--border-hairline)] border-t border-b border-[var(--border-hairline)]">
             {recentEntries.map((entry) => {
               const mood = MOODS[entry.mood];
               return (
@@ -715,7 +715,7 @@ export function TodayView({
                   key={entry.date}
                   type="button"
                   onClick={() => onOpenEntry(entry.date)}
-                  className="group flex w-full items-center gap-4 px-4 py-3.5 text-left hover:bg-[var(--bg-raised)]/70 transition-colors cursor-pointer"
+                  className="group -mx-2 flex w-[calc(100%+16px)] items-center gap-4 rounded-[6px] px-2 py-3 text-left hover:bg-[var(--bg-card)] transition-colors cursor-pointer"
                 >
                   <div className="flex w-20 shrink-0 items-center gap-2">
                     <span
@@ -726,7 +726,7 @@ export function TodayView({
                       {formatShortDate(entry.date)}
                     </span>
                   </div>
-                  <p className="min-w-0 flex-1 truncate text-[13.5px] text-[var(--text-primary)]/90">
+                  <p className="min-w-0 flex-1 truncate text-[13.5px] text-[var(--text-primary)]">
                     {entry.highlight || entry.transcript || 'Audio voice note'}
                   </p>
                   <div className="hidden sm:flex shrink-0 items-center gap-3 font-mono-num text-[12px] text-[var(--text-muted)]">
@@ -741,7 +741,7 @@ export function TodayView({
                     )}
                     <span className="font-sans text-[12px]">{mood.label}</span>
                     <span>{formatDuration(entry.duration)}</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity" strokeWidth={1.5} />
+                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-[var(--accent)]" strokeWidth={1.5} />
                   </div>
                 </button>
               );

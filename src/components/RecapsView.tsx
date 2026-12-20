@@ -25,7 +25,8 @@ import { exportRecapAsMarkdown } from '../lib/export';
 import { isAiProviderReady } from '../lib/aiClient';
 import { extractPeopleMentions } from '../lib/entityTracker';
 import { buildHighlightMontage, type MontageResult } from '../lib/audioMontage';
-import { formatDuration } from '../lib/dateUtils';
+import { formatDuration, getTodayKey } from '../lib/dateUtils';
+import { askJournalLocally } from '../lib/journalQa';
 import { MoodTimelineChart } from './MoodTimelineChart';
 
 interface RecapsViewProps {
@@ -66,6 +67,13 @@ export function RecapsView({
   const [montagePlaying, setMontagePlaying] = useState(false);
   const [montageTime, setMontageTime] = useState(0);
   const montageAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [askInput, setAskInput] = useState('');
+  const [submittedAsk, setSubmittedAsk] = useState('');
+  const todayKey = useMemo(() => getTodayKey(), []);
+  const inlineQa = useMemo(
+    () => (submittedAsk.trim() ? askJournalLocally(submittedAsk, entries, todayKey) : null),
+    [submittedAsk, entries, todayKey],
+  );
 
   const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
@@ -184,7 +192,7 @@ export function RecapsView({
           <p className="font-mono-num text-[12px] text-[var(--text-muted)]">
             Recaps · {sourceLabel}
           </p>
-          <h1 className="mt-1 text-[28px] sm:text-[32px] font-medium tracking-[-0.02em] text-[var(--text-primary)] leading-[1.15]">
+          <h1 className="mt-1 font-display text-[30px] sm:text-[34px] font-medium tracking-[-0.015em] text-[var(--text-primary)] leading-[1.15]">
             {displayPeriodTitle}
           </h1>
         </div>
@@ -373,7 +381,7 @@ export function RecapsView({
 
           {/* Narrative Summary */}
           <section className="mt-4 surface-card rounded-[16px] p-5 sm:p-6">
-            <h2 className="text-[20px] sm:text-[22px] font-medium tracking-[-0.015em] text-[var(--text-primary)] leading-snug">
+            <h2 className="font-display text-[24px] sm:text-[26px] font-medium tracking-[-0.01em] text-[var(--text-primary)] leading-snug">
               {recap.headline}
             </h2>
             <div className="mt-3 space-y-3 max-w-[68ch] text-[14.5px] leading-[1.68] text-[var(--text-secondary)]">
@@ -381,6 +389,58 @@ export function RecapsView({
                 <p key={idx}>{para}</p>
               ))}
             </div>
+          </section>
+
+          {/* Inline Ask your archive (editorial strip from Katha Recaps kit) */}
+          <section className="mt-4">
+            <label htmlFor="katha-inline-ask" className="text-[14px] font-semibold text-[var(--text-primary)]">
+              Ask your archive
+            </label>
+            <form
+              className="mt-2 flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setSubmittedAsk(askInput.trim());
+              }}
+            >
+              <input
+                id="katha-inline-ask"
+                type="text"
+                value={askInput}
+                onChange={(e) => setAskInput(e.target.value)}
+                placeholder="e.g. When was I most stressed? or Mom"
+                className="h-11 min-w-0 flex-1 rounded-[8px] border border-[var(--border-hairline)] bg-[var(--bg-card)] px-4 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="h-11 rounded-[8px] bg-[var(--accent)] px-5 text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
+              >
+                Ask
+              </button>
+            </form>
+            {inlineQa && (
+              <div className="mt-3 rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4">
+                <p className="text-[13.5px] text-[var(--text-primary)]">{inlineQa.answer}</p>
+                {inlineQa.citations.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {inlineQa.citations.map((c) => (
+                      <button
+                        key={c.date}
+                        type="button"
+                        onClick={() => onOpenEntry(c.date)}
+                        className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono-num text-[11.5px] text-[var(--text-secondary)] hover:border-[var(--accent)]/60 hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: MOODS[c.mood].color }}
+                        />
+                        <span>{formatShortDate(c.date)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           {/* Audio highlight reel / yearly montage */}

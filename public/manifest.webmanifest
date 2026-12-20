@@ -1,14 +1,14 @@
 {
-  "name": "Vesper — Daily voice journal",
-  "short_name": "Vesper",
-  "description": "Voice-first daily journaling with English, Hindi, and Hinglish transcription, calendar browsing, auto-categorization, and monthly/year-end recaps.",
+  "name": "Katha (कथा) — Daily voice journal",
+  "short_name": "Katha",
+  "description": "Local-first voice-only daily journal with English, Hindi, and Hinglish transcription, calendar browsing, auto-categorization, and monthly/year-end recaps.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#141415",
-  "theme_color": "#141415",
+  "background_color": "#12100e",
+  "theme_color": "#12100e",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%2319191b'/%3E%3Ccircle cx='96' cy='96' r='48' fill='none' stroke='%23ededed' stroke-opacity='0.28' stroke-width='9'/%3E%3Ccircle cx='96' cy='96' r='20' fill='%23e09a4e'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%231b1714'/%3E%3Ccircle cx='96' cy='96' r='48' fill='none' stroke='%238c7e71' stroke-width='9'/%3E%3Ccircle cx='96' cy='96' r='20' fill='%23e09a4e'/%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml",
       "purpose": "any maskable"

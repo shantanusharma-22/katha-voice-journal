@@ -83,8 +83,8 @@ export function LockScreen({ config, onUnlock }: LockScreenProps) {
           <circle cx="12" cy="12" r="8.5" stroke="rgba(237,237,237,0.3)" strokeWidth="1.5" />
           <circle cx="12" cy="12" r="3" fill="#e09a4e" />
         </svg>
-        <h1 className="mt-4 text-[20px] font-medium tracking-[-0.015em] text-[var(--text-primary)]">
-          Vesper is locked
+        <h1 className="mt-4 font-display text-[24px] font-medium tracking-[-0.01em] text-[var(--text-primary)]">
+          Katha is locked
         </h1>
         <p className="mt-1 text-[13px] text-[var(--text-muted)]">
           Enter your PIN to listen and record

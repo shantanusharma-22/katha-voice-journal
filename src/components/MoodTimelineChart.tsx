@@ -87,14 +87,14 @@ export function MoodTimelineChart({ points, onSelectPoint }: MoodTimelineChartPr
                 y1={y}
                 x2={WIDTH - PAD_RIGHT}
                 y2={y}
-                stroke="rgba(237,237,237,0.07)"
+                stroke="rgba(181,168,155,0.12)"
                 strokeDasharray={tick.value === 0 ? '3 4' : undefined}
               />
               <text
                 x={PAD_LEFT - 10}
                 y={y + 4}
                 textAnchor="end"
-                fill="#85858b"
+                fill="#93867a"
                 fontSize="11"
                 fontFamily="JetBrains Mono, monospace"
               >
@@ -141,7 +141,7 @@ export function MoodTimelineChart({ points, onSelectPoint }: MoodTimelineChartPr
                 cy={y}
                 r={isHover ? 6.5 : 4.5}
                 fill={mood.color}
-                stroke="#19191b"
+                stroke="#1b1714"
                 strokeWidth="2"
                 className="transition-[r] duration-150"
               />
@@ -164,7 +164,7 @@ export function MoodTimelineChart({ points, onSelectPoint }: MoodTimelineChartPr
                 x={x}
                 y={HEIGHT - 12}
                 textAnchor="middle"
-                fill={isHover ? '#ededed' : '#85858b'}
+                fill={isHover ? '#f2eae1' : '#93867a'}
                 fontSize="11"
                 fontFamily="JetBrains Mono, monospace"
               >
@@ -189,16 +189,16 @@ export function MoodTimelineChart({ points, onSelectPoint }: MoodTimelineChartPr
               width="172"
               height="28"
               rx="6"
-              fill="#232325"
-              stroke="rgba(237,237,237,0.14)"
+              fill="#231e1a"
+              stroke="#3a322a"
             />
             <text
               x="0"
               y="-16"
               textAnchor="middle"
-              fill="#ededed"
+              fill="#f2eae1"
               fontSize="11"
-              fontFamily="Instrument Sans, sans-serif"
+              fontFamily="Plus Jakarta Sans, sans-serif"
             >
               {hovered.fullLabel} · {MOODS[hovered.mood].label}
             </text>
