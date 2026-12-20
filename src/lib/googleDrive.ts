@@ -50,27 +50,43 @@ function loadGis(): Promise<void> {
 export const isValidGoogleClientId = (id: string) =>
   /^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(id.trim());
 
-export async function requestDriveAccessToken(clientId: string, interactive = true) {
+export function preloadGoogleIdentity(): Promise<void> {
+  return loadGis().catch(() => {});
+}
+
+export function requestDriveAccessToken(clientId: string, interactive = true): Promise<{ accessToken: string; expiresAt: number }> {
   const cleanId = clientId.trim();
   if (!isValidGoogleClientId(cleanId)) {
-    throw new Error('Enter a valid Google OAuth Client ID ending in .apps.googleusercontent.com');
+    return Promise.reject(new Error('Enter a valid Google OAuth Client ID ending in .apps.googleusercontent.com'));
   }
-  await loadGis();
-  const oauth = getOAuth();
-  if (!oauth) throw new Error('Google Identity Services did not initialize');
-  return new Promise<{ accessToken: string; expiresAt: number }>((resolve, reject) => {
-    oauth.initTokenClient({
-      client_id: cleanId,
-      scope: SCOPE,
-      callback: (r) =>
-        r.error || !r.access_token
-          ? reject(new Error(r.error_description || r.error || 'Google Drive authorization failed'))
-          : resolve({
-              accessToken: r.access_token,
-              expiresAt: Date.now() + Math.max(60, (Number(r.expires_in) || 3500) - 60) * 1000,
-            }),
-      error_callback: (e) => reject(new Error(e?.message || e?.type || 'Sign-in window closed or blocked')),
-    }).requestAccessToken({ prompt: interactive ? 'consent' : '' });
+
+  const openPopup = (oauth: GisOAuth) =>
+    new Promise<{ accessToken: string; expiresAt: number }>((resolve, reject) => {
+      oauth.initTokenClient({
+        client_id: cleanId,
+        scope: SCOPE,
+        callback: (r) =>
+          r.error || !r.access_token
+            ? reject(new Error(r.error_description || r.error || 'Google Drive authorization failed'))
+            : resolve({
+                accessToken: r.access_token,
+                expiresAt: Date.now() + Math.max(60, (Number(r.expires_in) || 3500) - 60) * 1000,
+              }),
+        error_callback: (e) =>
+          reject(new Error(e?.type === 'popup_failed_to_open'
+            ? 'Popup blocked — allow popups for this site and click Connect Google Drive again'
+            : e?.message || e?.type || 'Sign-in window closed or blocked')),
+      }).requestAccessToken({ prompt: interactive ? 'consent' : '' });
+    });
+
+  // Stay synchronous inside the click gesture when GIS is already loaded
+  const ready = getOAuth();
+  if (ready) return openPopup(ready);
+
+  return loadGis().then(() => {
+    const oauth = getOAuth();
+    if (!oauth) throw new Error('Google Identity Services did not initialize');
+    return openPopup(oauth);
   });
 }
 

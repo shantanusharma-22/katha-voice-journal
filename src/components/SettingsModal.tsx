@@ -7,6 +7,7 @@ import { checkProxyHealth } from '../lib/aiClient';
 import { buildVaultPayload, decryptVault, downloadEncryptedVault, encryptVault, pullEncryptedSync, pushEncryptedSync } from '../lib/cryptoSync';
 import { exportFullZipBackup, importFullZipBackup } from '../lib/zipBackup';
 import { disablePinLock, enablePinLock, isBiometricSupported, type LockConfig, registerBiometricUnlock, verifyPin } from '../lib/privacyLock';
+import { preloadGoogleIdentity } from '../lib/googleDrive';
 
 interface SettingsModalProps {
   open: boolean; settings: AppSettings; entries: JournalEntry[];
@@ -65,6 +66,10 @@ export function SettingsModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (open && settings.googleDriveClientId?.trim()) void preloadGoogleIdentity();
+  }, [open, settings.googleDriveClientId]);
 
   if (!open) return null;
 
