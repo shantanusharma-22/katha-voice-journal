@@ -1,10 +1,19 @@
 import type { JournalEntry } from '../types';
+import { analyzeTranscript } from './recapEngine';
+import {
+  isValidDateKey,
+  sanitizeAudioMime,
+  sanitizeBaseEntryFields,
+  validateEndpointUrl,
+} from './security';
 import { getAudioBlob } from './storage';
 
 const PBKDF2_ITERATIONS = 250_000;
+const MIN_ALLOWED_ITERATIONS = 100_000;
+const MAX_ALLOWED_ITERATIONS = 2_000_000;
 
 interface EncryptedEnvelope {
-  app: 'Vesper';
+  app: 'Vesper' | 'Katha';
   version: 1;
   alg: 'AES-256-GCM';
   kdf: 'PBKDF2-SHA256';
@@ -22,7 +31,7 @@ export interface VaultAudioRecord {
 }
 
 export interface VaultPayload {
-  app: 'Vesper';
+  app: 'Vesper' | 'Katha';
   version: 1;
   exportedAt: string;
   entries: JournalEntry[];
@@ -88,13 +97,13 @@ export async function buildVaultPayload(
       const bytes = new Uint8Array(await blob.arrayBuffer());
       audio.push({
         date: entry.date,
-        mimeType: blob.type || entry.mimeType || 'audio/webm',
+        mimeType: sanitizeAudioMime(blob.type || entry.mimeType),
         base64: bytesToBase64(bytes),
       });
     }
   }
   return {
-    app: 'Vesper',
+    app: 'Katha',
     version: 1,
     exportedAt: new Date().toISOString(),
     entries,
@@ -106,8 +115,8 @@ export async function encryptVault(
   payload: VaultPayload,
   passphrase: string,
 ): Promise<string> {
-  if (!passphrase || passphrase.length < 4) {
-    throw new Error('Use a passphrase of at least 4 characters');
+  if (!passphrase || passphrase.length < 8) {
+    throw new Error('Use a passphrase of at least 8 characters');
   }
   const saltBuf = new ArrayBuffer(16);
   const salt = new Uint8Array(saltBuf);
@@ -122,7 +131,7 @@ export async function encryptVault(
   const cipherBuffer = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
 
   const envelope: EncryptedEnvelope = {
-    app: 'Vesper',
+    app: 'Katha',
     version: 1,
     alg: 'AES-256-GCM',
     kdf: 'PBKDF2-SHA256',
@@ -145,17 +154,42 @@ export async function decryptVault(
   } catch {
     throw new Error('Invalid encrypted backup file');
   }
-  if (envelope.alg !== 'AES-256-GCM' || !envelope.salt || !envelope.iv || !envelope.ciphertext) {
+  if (
+    !envelope ||
+    envelope.alg !== 'AES-256-GCM' ||
+    typeof envelope.salt !== 'string' ||
+    typeof envelope.iv !== 'string' ||
+    typeof envelope.ciphertext !== 'string'
+  ) {
     throw new Error('Unsupported encrypted backup format');
+  }
+  const iterations = Number(envelope.iterations);
+  if (
+    !Number.isInteger(iterations) ||
+    iterations < MIN_ALLOWED_ITERATIONS ||
+    iterations > MAX_ALLOWED_ITERATIONS
+  ) {
+    throw new Error('Encrypted backup uses an unsafe key derivation count');
   }
   if (!passphrase) {
     throw new Error('Enter the passphrase used to encrypt this backup');
   }
 
-  const salt = base64ToBytes(envelope.salt);
-  const iv = base64ToBytes(envelope.iv);
-  const cipher = base64ToBytes(envelope.ciphertext);
-  const key = await deriveKey(passphrase, salt, envelope.iterations || PBKDF2_ITERATIONS);
+  let salt: Uint8Array<ArrayBuffer>;
+  let iv: Uint8Array<ArrayBuffer>;
+  let cipher: Uint8Array<ArrayBuffer>;
+  try {
+    salt = base64ToBytes(envelope.salt);
+    iv = base64ToBytes(envelope.iv);
+    cipher = base64ToBytes(envelope.ciphertext);
+  } catch {
+    throw new Error('Encrypted backup data is malformed');
+  }
+  if (salt.length < 16 || iv.length !== 12) {
+    throw new Error('Invalid salt or IV length in backup');
+  }
+
+  const key = await deriveKey(passphrase, salt, iterations);
 
   let plainBuffer: ArrayBuffer;
   try {
@@ -164,17 +198,59 @@ export async function decryptVault(
     throw new Error('Wrong passphrase or corrupted backup file');
   }
 
-  const payload = JSON.parse(new TextDecoder().decode(plainBuffer)) as VaultPayload;
-  const audioMap = new Map<string, Blob>();
-  for (const rec of payload.audio || []) {
-    if (!rec.date || !rec.base64) continue;
-    audioMap.set(rec.date, new Blob([base64ToBytes(rec.base64)], { type: rec.mimeType || 'audio/webm' }));
+  const payload = JSON.parse(new TextDecoder().decode(plainBuffer)) as Partial<VaultPayload>;
+  if (!payload || !Array.isArray(payload.entries)) {
+    throw new Error('Decrypted backup payload is invalid');
   }
 
-  const entries = (payload.entries || []).map((e) => ({
-    ...e,
-    hasAudio: audioMap.has(e.date) || Boolean(e.hasAudio),
-  }));
+  const audioMap = new Map<string, Blob>();
+  for (const rec of Array.isArray(payload.audio) ? payload.audio : []) {
+    if (!rec || !isValidDateKey(rec.date) || typeof rec.base64 !== 'string' || !rec.base64) continue;
+    try {
+      audioMap.set(
+        rec.date,
+        new Blob([base64ToBytes(rec.base64)], { type: sanitizeAudioMime(rec.mimeType) }),
+      );
+    } catch {
+      // skip malformed individual audio clip
+    }
+  }
+
+  const entries: JournalEntry[] = [];
+  for (let i = 0; i < payload.entries.length; i++) {
+    const raw = payload.entries[i];
+    const base = sanitizeBaseEntryFields(raw, i);
+    if (!base) continue;
+    const analysis = analyzeTranscript(
+      base.transcript,
+      base.validMood,
+      Boolean(raw.moodOverride && base.validMood),
+      raw.primaryCategory,
+      Boolean(raw.categoryOverride && raw.primaryCategory),
+    );
+    entries.push({
+      date: base.date,
+      createdAt: base.createdAt,
+      updatedAt: base.updatedAt,
+      duration: base.duration,
+      mimeType: base.mimeType,
+      peaks: base.peaks,
+      transcript: base.transcript,
+      wordCount: analysis.wordCount,
+      transcriptionStatus: base.transcript ? 'complete' : 'empty',
+      mood: analysis.mood,
+      moodOverride: Boolean(raw.moodOverride && base.validMood),
+      primaryCategory: analysis.primaryCategory,
+      categoryOverride: Boolean(raw.categoryOverride && raw.primaryCategory),
+      categoryBreakdown: analysis.categoryBreakdown,
+      categorizedMoments: analysis.categorizedMoments,
+      themes: analysis.themes,
+      highlight: analysis.highlight,
+      isSample: base.isSample,
+      hasAudio: audioMap.has(base.date),
+    });
+  }
+
   return { entries, audioMap };
 }
 
@@ -183,7 +259,7 @@ export function downloadEncryptedVault(content: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `vesper-vault-${new Date().toISOString().slice(0, 10)}.vesper.enc`;
+  a.download = `katha-vault-${new Date().toISOString().slice(0, 10)}.vesper.enc`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -195,20 +271,27 @@ export async function pushEncryptedSync(
   token: string,
   encryptedJson: string,
 ): Promise<void> {
-  const url = syncUrl.trim();
-  if (!url) throw new Error('Enter a sync endpoint URL');
+  const safeUrl = validateEndpointUrl(syncUrl, 'Sync endpoint URL');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token.trim()) headers.Authorization = `Bearer ${token.trim()}`;
-  const res = await fetch(url, { method: 'PUT', headers, body: encryptedJson });
+  const res = await fetch(safeUrl, {
+    method: 'PUT',
+    headers,
+    body: encryptedJson,
+    signal: AbortSignal.timeout(30_000),
+  });
   if (!res.ok) throw new Error(`Sync endpoint returned ${res.status}`);
 }
 
 export async function pullEncryptedSync(syncUrl: string, token: string): Promise<string> {
-  const url = syncUrl.trim();
-  if (!url) throw new Error('Enter a sync endpoint URL');
+  const safeUrl = validateEndpointUrl(syncUrl, 'Sync endpoint URL');
   const headers: Record<string, string> = {};
   if (token.trim()) headers.Authorization = `Bearer ${token.trim()}`;
-  const res = await fetch(url, { method: 'GET', headers });
+  const res = await fetch(safeUrl, {
+    method: 'GET',
+    headers,
+    signal: AbortSignal.timeout(30_000),
+  });
   if (!res.ok) throw new Error(`Sync endpoint returned ${res.status}`);
   return await res.text();
 }

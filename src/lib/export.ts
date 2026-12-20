@@ -1,9 +1,9 @@
-import type { JournalEntry, MoodKey, RecapSummary } from '../types';
+import type { JournalEntry, RecapSummary } from '../types';
 import { CATEGORIES, MOMENT_KIND_LABELS } from './categories';
-import { fallbackPeaks } from './audioRecorder';
 import { formatDuration, formatDurationHuman, formatLongDate } from './dateUtils';
-import { MOOD_ORDER, MOODS } from './moods';
+import { MOODS } from './moods';
 import { analyzeTranscript } from './recapEngine';
+import { sanitizeBaseEntryFields } from './security';
 
 function downloadFile(filename: string, content: string, mime: string): void {
   const blob = new Blob([content], { type: mime });
@@ -20,13 +20,13 @@ function downloadFile(filename: string, content: string, mime: string): void {
 export function exportJournalAsJson(entries: JournalEntry[]): void {
   const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : 1));
   const payload = {
-    app: 'Vesper',
+    app: 'Katha',
     exportedAt: new Date().toISOString(),
     entryCount: sorted.length,
     entries: sorted.map(({ peaks: _peaks, ...rest }) => rest),
   };
   downloadFile(
-    `vesper-journal-${new Date().toISOString().slice(0, 10)}.json`,
+    `katha-journal-${new Date().toISOString().slice(0, 10)}.json`,
     JSON.stringify(payload, null, 2),
     'application/json',
   );
@@ -56,8 +56,8 @@ export function exportJournalAsMarkdown(entries: JournalEntry[]): void {
       '',
     ].join('\n');
   });
-  const doc = ['# Vesper — Daily voice journal', '', ...sections].join('\n');
-  downloadFile(`vesper-journal-${new Date().toISOString().slice(0, 10)}.md`, doc, 'text/markdown');
+  const doc = ['# Katha (कथा) — Daily voice journal', '', ...sections].join('\n');
+  downloadFile(`katha-journal-${new Date().toISOString().slice(0, 10)}.md`, doc, 'text/markdown');
 }
 
 export function exportRecapAsMarkdown(recap: RecapSummary): void {
@@ -103,13 +103,13 @@ export function exportRecapAsMarkdown(recap: RecapSummary): void {
 
   lines.push('## Reflection', '', recap.closingPrompt, '');
   downloadFile(
-    `vesper-recap-${recap.periodKey}.md`,
+    `katha-recap-${recap.periodKey}.md`,
     lines.join('\n'),
     'text/markdown',
   );
 }
 
-/** Parses and validates a previously exported Vesper JSON backup file. */
+/** Parses and strictly validates a previously exported Katha/Vesper JSON backup file. */
 export function parseJournalImportJson(
   rawText: string,
   existingDatesWithAudio: Set<string>,
@@ -117,48 +117,41 @@ export function parseJournalImportJson(
   const parsed = JSON.parse(rawText) as { entries?: unknown };
   const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.entries) ? parsed.entries : null;
   if (!list) {
-    throw new Error('File does not match Vesper JSON backup format');
+    throw new Error('File does not match Katha JSON backup format');
   }
 
   const out: JournalEntry[] = [];
   for (let i = 0; i < list.length; i++) {
-    const item = list[i] as Partial<JournalEntry>;
-    if (!item || typeof item.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) {
-      continue;
-    }
-    const transcript = typeof item.transcript === 'string' ? item.transcript : '';
-    const validMood =
-      typeof item.mood === 'string' && MOOD_ORDER.includes(item.mood as MoodKey)
-        ? (item.mood as MoodKey)
-        : undefined;
+    const raw = list[i] as Partial<JournalEntry>;
+    const base = sanitizeBaseEntryFields(raw, i);
+    if (!base) continue;
     const analysis = analyzeTranscript(
-      transcript,
-      validMood,
-      Boolean(item.moodOverride && validMood),
-      item.primaryCategory,
-      Boolean(item.categoryOverride && item.primaryCategory),
+      base.transcript,
+      base.validMood,
+      Boolean(raw.moodOverride && base.validMood),
+      raw.primaryCategory,
+      Boolean(raw.categoryOverride && raw.primaryCategory),
     );
-    const now = Date.now();
     out.push({
-      date: item.date,
-      createdAt: typeof item.createdAt === 'number' ? item.createdAt : now,
-      updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : now,
-      duration: typeof item.duration === 'number' && item.duration > 0 ? item.duration : 0,
-      mimeType: typeof item.mimeType === 'string' ? item.mimeType : 'audio/webm',
-      peaks: Array.isArray(item.peaks) && item.peaks.length > 0 ? item.peaks : fallbackPeaks(72, i + 17),
-      transcript,
+      date: base.date,
+      createdAt: base.createdAt,
+      updatedAt: base.updatedAt,
+      duration: base.duration,
+      mimeType: base.mimeType,
+      peaks: base.peaks,
+      transcript: base.transcript,
       wordCount: analysis.wordCount,
-      transcriptionStatus: transcript ? 'complete' : 'empty',
+      transcriptionStatus: base.transcript ? 'complete' : 'empty',
       mood: analysis.mood,
-      moodOverride: Boolean(item.moodOverride),
+      moodOverride: Boolean(raw.moodOverride && base.validMood),
       primaryCategory: analysis.primaryCategory,
-      categoryOverride: Boolean(item.categoryOverride),
+      categoryOverride: Boolean(raw.categoryOverride && raw.primaryCategory),
       categoryBreakdown: analysis.categoryBreakdown,
       categorizedMoments: analysis.categorizedMoments,
       themes: analysis.themes,
       highlight: analysis.highlight,
-      isSample: Boolean(item.isSample),
-      hasAudio: existingDatesWithAudio.has(item.date),
+      isSample: base.isSample,
+      hasAudio: existingDatesWithAudio.has(base.date),
     });
   }
 

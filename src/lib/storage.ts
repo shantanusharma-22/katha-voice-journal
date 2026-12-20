@@ -27,10 +27,38 @@ export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const parsed = JSON.parse(raw) as Partial<Record<keyof AppSettings, unknown>>;
+    const validProviders = new Set(['none', 'proxy', 'gemini', 'openai']);
+    const timeStr =
+      typeof parsed.reminderTime === 'string' && /^\d{2}:\d{2}$/.test(parsed.reminderTime)
+        ? parsed.reminderTime
+        : DEFAULT_SETTINGS.reminderTime;
     return {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
+      speechLang:
+        typeof parsed.speechLang === 'string' && parsed.speechLang.trim()
+          ? parsed.speechLang
+          : DEFAULT_SETTINGS.speechLang,
+      aiProvider:
+        typeof parsed.aiProvider === 'string' && validProviders.has(parsed.aiProvider)
+          ? (parsed.aiProvider as AppSettings['aiProvider'])
+          : 'none',
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
+      proxyUrl:
+        typeof parsed.proxyUrl === 'string' && parsed.proxyUrl.trim()
+          ? parsed.proxyUrl
+          : DEFAULT_SETTINGS.proxyUrl,
+      autoAnalyzeMood:
+        typeof parsed.autoAnalyzeMood === 'boolean' ? parsed.autoAnalyzeMood : true,
+      samplesCleared: Boolean(parsed.samplesCleared),
+      reminderEnabled: Boolean(parsed.reminderEnabled),
+      reminderTime: timeStr,
+      lastRemindedDate:
+        typeof parsed.lastRemindedDate === 'string' ? parsed.lastRemindedDate : '',
+      syncUrl: typeof parsed.syncUrl === 'string' ? parsed.syncUrl : '',
+      syncToken: typeof parsed.syncToken === 'string' ? parsed.syncToken : '',
+      autoCleanAudio:
+        typeof parsed.autoCleanAudio === 'boolean' ? parsed.autoCleanAudio : true,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

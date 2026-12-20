@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vesper-shell-v1';
+const CACHE_NAME = 'katha-shell-v2';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

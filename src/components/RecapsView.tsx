@@ -67,6 +67,8 @@ export function RecapsView({
   const [montagePlaying, setMontagePlaying] = useState(false);
   const [montageTime, setMontageTime] = useState(0);
   const montageAudioRef = useRef<HTMLAudioElement | null>(null);
+  const montageGenRef = useRef(0);
+  const montageUrlRef = useRef<string | null>(null);
   const [askInput, setAskInput] = useState('');
   const [submittedAsk, setSubmittedAsk] = useState('');
   const todayKey = useMemo(() => getTodayKey(), []);
@@ -78,36 +80,51 @@ export function RecapsView({
   const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   useEffect(() => {
+    montageGenRef.current += 1;
+    setSpeaking(false);
+    setMontageBusy(false);
     setMontageError(null);
     setMontagePlaying(false);
     setMontageTime(0);
-    setMontage((prev) => {
-      if (prev) URL.revokeObjectURL(prev.url);
-      return null;
-    });
+    if (montageUrlRef.current) {
+      URL.revokeObjectURL(montageUrlRef.current);
+      montageUrlRef.current = null;
+    }
+    setMontage(null);
     return () => {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
+      }
+      if (montageUrlRef.current) {
+        URL.revokeObjectURL(montageUrlRef.current);
+        montageUrlRef.current = null;
       }
     };
   }, [recap.id]);
 
   const handleBuildMontage = async () => {
+    const genId = ++montageGenRef.current;
     setMontageBusy(true);
     setMontageError(null);
     try {
       const res = await buildHighlightMontage(entries, scope, periodKey);
+      if (genId !== montageGenRef.current) return;
       const url = URL.createObjectURL(res.blob);
-      setMontage((prev) => {
-        if (prev) URL.revokeObjectURL(prev.url);
-        return { ...res, url };
-      });
+      if (montageUrlRef.current) {
+        URL.revokeObjectURL(montageUrlRef.current);
+      }
+      montageUrlRef.current = url;
+      setMontage({ ...res, url });
       setMontageTime(0);
       setMontagePlaying(false);
     } catch (err) {
-      setMontageError(err instanceof Error ? err.message : 'Could not build highlight reel');
+      if (genId === montageGenRef.current) {
+        setMontageError(err instanceof Error ? err.message : 'Could not build highlight reel');
+      }
     } finally {
-      setMontageBusy(false);
+      if (genId === montageGenRef.current) {
+        setMontageBusy(false);
+      }
     }
   };
 

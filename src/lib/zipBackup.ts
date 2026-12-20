@@ -1,5 +1,11 @@
 import type { JournalEntry } from '../types';
+import { analyzeTranscript } from './recapEngine';
+import { sanitizeAudioMime, sanitizeBaseEntryFields } from './security';
 import { getAudioBlob } from './storage';
+
+const MAX_SINGLE_FILE_BYTES = 50 * 1024 * 1024; // 50 MB per file guard against zip bombs
+const MAX_TOTAL_BYTES = 250 * 1024 * 1024; // 250 MB total extraction guard
+const MAX_ZIP_ENTRIES = 2_000;
 
 // Standard IEEE 802.3 CRC-32 table
 const CRC_TABLE = (() => {
@@ -22,6 +28,15 @@ function crc32(data: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+function isSafeZipPath(name: string): boolean {
+  if (!name || name.startsWith('/') || name.startsWith('\\') || /^[A-Za-z]:/.test(name)) {
+    return false;
+  }
+  if (name.includes('\0')) return false;
+  const parts = name.split(/[\\/]/);
+  return parts.every((seg) => seg !== '..');
+}
+
 interface ZipWriteFile {
   name: string;
   data: Uint8Array;
@@ -40,13 +55,12 @@ export function buildZipArchive(files: ZipWriteFile[]): Blob {
     const sum = crc32(data);
     const size = data.length;
 
-    // Local file header (30 bytes + name)
     const lfhBuf = new ArrayBuffer(30 + nameBytes.length);
     const lfh = new DataView(lfhBuf);
     lfh.setUint32(0, 0x04034b50, true);
-    lfh.setUint16(4, 20, true); // version needed
-    lfh.setUint16(6, 0x0800, true); // UTF-8 filename flag
-    lfh.setUint16(8, 0, true); // STORE
+    lfh.setUint16(4, 20, true);
+    lfh.setUint16(6, 0x0800, true);
+    lfh.setUint16(8, 0, true);
     lfh.setUint16(10, 0, true);
     lfh.setUint16(12, 0x5641, true);
     lfh.setUint32(14, sum, true);
@@ -60,7 +74,6 @@ export function buildZipArchive(files: ZipWriteFile[]): Blob {
     dataCopy.set(data);
     localParts.push(new Uint8Array(lfhBuf), dataCopy);
 
-    // Central directory header (46 bytes + name)
     const cdhBuf = new ArrayBuffer(46 + nameBytes.length);
     const cdh = new DataView(cdhBuf);
     cdh.setUint32(0, 0x02014b50, true);
@@ -103,24 +116,46 @@ export function buildZipArchive(files: ZipWriteFile[]): Blob {
   });
 }
 
-async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
+async function inflateRawWithLimit(
+  compressed: Uint8Array,
+  maxBytes: number,
+): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Browser cannot inflate compressed zip entries');
   }
   const copy = new Uint8Array(new ArrayBuffer(compressed.length));
   copy.set(compressed);
   const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  const ab = await new Response(stream).arrayBuffer();
-  return new Uint8Array(ab);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error('Zip entry exceeds safe uncompressed size limit');
+    }
+    chunks.push(value);
+  }
+
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
-/** Reads STORE (0) and DEFLATE (8) entries from a standard PKZIP archive. */
+/** Reads STORE (0) and DEFLATE (8) entries with bounds, zip-bomb, path, and CRC-32 checks. */
 export async function readZipArchive(arrayBuffer: ArrayBuffer): Promise<Map<string, Uint8Array>> {
   const bytes = new Uint8Array(arrayBuffer);
   const view = new DataView(arrayBuffer);
   const dec = new TextDecoder();
 
-  // Locate End of Central Directory (EOCD) signature scanning backwards
   let eocdOffset = -1;
   const minOffset = Math.max(0, bytes.length - 65557);
   for (let i = bytes.length - 22; i >= minOffset; i--) {
@@ -134,33 +169,67 @@ export async function readZipArchive(arrayBuffer: ArrayBuffer): Promise<Map<stri
   }
 
   const entryCount = view.getUint16(eocdOffset + 10, true);
+  if (entryCount > MAX_ZIP_ENTRIES) {
+    throw new Error('Zip archive contains too many entries');
+  }
   let cdOffset = view.getUint32(eocdOffset + 16, true);
+  let totalExtracted = 0;
   const out = new Map<string, Uint8Array>();
 
   for (let i = 0; i < entryCount; i++) {
+    if (cdOffset + 46 > bytes.length) throw new Error('Corrupted zip directory');
     if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
     const method = view.getUint16(cdOffset + 10, true);
+    const expectedCrc = view.getUint32(cdOffset + 16, true);
     const compSize = view.getUint32(cdOffset + 20, true);
+    const uncompSize = view.getUint32(cdOffset + 24, true);
     const nameLen = view.getUint16(cdOffset + 28, true);
     const extraLen = view.getUint16(cdOffset + 30, true);
     const commentLen = view.getUint16(cdOffset + 32, true);
     const localOffset = view.getUint32(cdOffset + 42, true);
 
+    if (cdOffset + 46 + nameLen > bytes.length) throw new Error('Corrupted zip filename');
     const name = dec.decode(bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
     cdOffset += 46 + nameLen + extraLen + commentLen;
 
+    if (!isSafeZipPath(name)) continue;
     if (name.endsWith('/')) continue;
+    if (uncompSize > MAX_SINGLE_FILE_BYTES) {
+      throw new Error(`Zip entry ${name} exceeds safe size limit`);
+    }
+    if (localOffset + 30 > bytes.length) throw new Error('Corrupted zip header offset');
     if (view.getUint32(localOffset, true) !== 0x04034b50) continue;
+
     const lNameLen = view.getUint16(localOffset + 26, true);
     const lExtraLen = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + lNameLen + lExtraLen;
-    const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
-
-    if (method === 0) {
-      out.set(name, rawSlice);
-    } else if (method === 8) {
-      out.set(name, await inflateRaw(rawSlice));
+    if (dataStart + compSize > bytes.length) {
+      throw new Error(`Zip entry ${name} is truncated`);
     }
+
+    const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+    let data: Uint8Array;
+    if (method === 0) {
+      if (rawSlice.byteLength > MAX_SINGLE_FILE_BYTES) {
+        throw new Error(`Zip entry ${name} exceeds safe size limit`);
+      }
+      data = rawSlice;
+    } else if (method === 8) {
+      data = await inflateRawWithLimit(rawSlice, MAX_SINGLE_FILE_BYTES);
+    } else {
+      continue;
+    }
+
+    totalExtracted += data.byteLength;
+    if (totalExtracted > MAX_TOTAL_BYTES) {
+      throw new Error('Zip archive exceeds total extraction safety limit');
+    }
+
+    if (crc32(data) !== expectedCrc) {
+      throw new Error(`Checksum mismatch for zip entry ${name}`);
+    }
+
+    out.set(name, data);
   }
   return out;
 }
@@ -192,7 +261,7 @@ export async function exportFullZipBackup(entries: JournalEntry[]): Promise<{
     if (!entry.hasAudio) continue;
     const blob = await getAudioBlob(entry.date);
     if (!blob) continue;
-    const mime = blob.type || entry.mimeType || 'audio/webm';
+    const mime = sanitizeAudioMime(blob.type || entry.mimeType);
     const file = `audio/${entry.date}.${extFromMime(mime)}`;
     files.push({ name: file, data: new Uint8Array(await blob.arrayBuffer()) });
     audioManifest[entry.date] = { file, mimeType: mime };
@@ -201,7 +270,7 @@ export async function exportFullZipBackup(entries: JournalEntry[]): Promise<{
 
   const journalJson = JSON.stringify(
     {
-      app: 'Vesper',
+      app: 'Katha',
       version: 1,
       exportedAt: new Date().toISOString(),
       entries,
@@ -216,7 +285,7 @@ export async function exportFullZipBackup(entries: JournalEntry[]): Promise<{
   const url = URL.createObjectURL(zipBlob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `vesper-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+  a.download = `katha-backup-${new Date().toISOString().slice(0, 10)}.zip`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -234,7 +303,7 @@ export async function importFullZipBackup(
     throw new Error('Zip archive is missing journal.json');
   }
   const parsed = JSON.parse(new TextDecoder().decode(journalBytes)) as {
-    entries?: JournalEntry[];
+    entries?: Partial<JournalEntry>[];
     audioFiles?: Record<string, { file: string; mimeType: string }>;
   };
   if (!Array.isArray(parsed.entries)) {
@@ -247,15 +316,49 @@ export async function importFullZipBackup(
     if (!m) continue;
     const dateKey = m[1];
     const ext = m[2].toLowerCase();
-    const mime = parsed.audioFiles?.[dateKey]?.mimeType || mimeFromExt(ext);
+    const mime = sanitizeAudioMime(parsed.audioFiles?.[dateKey]?.mimeType || mimeFromExt(ext));
     const copy = new Uint8Array(new ArrayBuffer(data.length));
     copy.set(data);
     audioMap.set(dateKey, new Blob([copy], { type: mime }));
   }
 
-  const entries = parsed.entries.map((entry) => ({
-    ...entry,
-    hasAudio: audioMap.has(entry.date) || Boolean(entry.hasAudio),
-  }));
+  const entries: JournalEntry[] = [];
+  for (let i = 0; i < parsed.entries.length; i++) {
+    const raw = parsed.entries[i];
+    const base = sanitizeBaseEntryFields(raw, i);
+    if (!base) continue;
+    const analysis = analyzeTranscript(
+      base.transcript,
+      base.validMood,
+      Boolean(raw.moodOverride && base.validMood),
+      raw.primaryCategory,
+      Boolean(raw.categoryOverride && raw.primaryCategory),
+    );
+    entries.push({
+      date: base.date,
+      createdAt: base.createdAt,
+      updatedAt: base.updatedAt,
+      duration: base.duration,
+      mimeType: base.mimeType,
+      peaks: base.peaks,
+      transcript: base.transcript,
+      wordCount: analysis.wordCount,
+      transcriptionStatus: base.transcript ? 'complete' : 'empty',
+      mood: analysis.mood,
+      moodOverride: Boolean(raw.moodOverride && base.validMood),
+      primaryCategory: analysis.primaryCategory,
+      categoryOverride: Boolean(raw.categoryOverride && raw.primaryCategory),
+      categoryBreakdown: analysis.categoryBreakdown,
+      categorizedMoments: analysis.categorizedMoments,
+      themes: analysis.themes,
+      highlight: analysis.highlight,
+      isSample: base.isSample,
+      hasAudio: audioMap.has(base.date),
+    });
+  }
+
+  if (entries.length === 0) {
+    throw new Error('No valid entries found in zip archive');
+  }
   return { entries, audioMap };
 }

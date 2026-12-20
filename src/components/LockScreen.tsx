@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Delete, Fingerprint } from 'lucide-react';
 import {
+  clearFailedPinAttempts,
+  getLockCooldownRemainingMs,
   type LockConfig,
+  recordFailedPinAttempt,
   verifyBiometricUnlock,
   verifyPin,
 } from '../lib/privacyLock';
@@ -15,39 +18,62 @@ export function LockScreen({ config, onUnlock }: LockScreenProps) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [cooldownSec, setCooldownSec] = useState<number>(() =>
+    Math.ceil(getLockCooldownRemainingMs() / 1000),
+  );
 
-  const attemptVerify = async (value: string) => {
-    setChecking(true);
-    setError(null);
-    try {
-      const ok = await verifyPin(value, config);
-      if (ok) {
-        onUnlock();
-      } else {
-        setError('Incorrect PIN');
-        setPin('');
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const id = window.setInterval(() => {
+      const rem = Math.ceil(getLockCooldownRemainingMs() / 1000);
+      setCooldownSec(rem);
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [cooldownSec]);
+
+  const attemptVerify = useCallback(
+    async (value: string) => {
+      const rem = getLockCooldownRemainingMs();
+      if (rem > 0) {
+        setCooldownSec(Math.ceil(rem / 1000));
+        return;
       }
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const pushDigit = (d: string) => {
-    if (checking || pin.length >= 6) return;
-    const next = pin + d;
-    setPin(next);
-    setError(null);
-    if (next.length >= 4) {
-      // Auto-check at 4, 5, or 6 digits silently so 4-digit PINs unlock on tap 4
-      void verifyPin(next, config).then((ok) => {
-        if (ok) onUnlock();
-        else if (next.length === 6) {
-          setError('Incorrect PIN');
+      setChecking(true);
+      setError(null);
+      try {
+        const ok = await verifyPin(value, config);
+        if (ok) {
+          clearFailedPinAttempts();
+          onUnlock();
+        } else {
+          const waitMs = recordFailedPinAttempt();
           setPin('');
+          if (waitMs > 0) {
+            const sec = Math.ceil(waitMs / 1000);
+            setCooldownSec(sec);
+            setError(`Too many attempts — wait ${sec}s`);
+          } else {
+            setError('Incorrect PIN');
+          }
         }
+      } finally {
+        setChecking(false);
+      }
+    },
+    [config, onUnlock],
+  );
+
+  const pushDigit = useCallback(
+    (d: string) => {
+      if (checking || cooldownSec > 0) return;
+      setError(null);
+      setPin((prev) => {
+        if (prev.length >= 6) return prev;
+        return prev + d;
       });
-    }
-  };
+    },
+    [checking, cooldownSec],
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -56,38 +82,45 @@ export function LockScreen({ config, onUnlock }: LockScreenProps) {
       } else if (e.key === 'Backspace') {
         setPin((p) => p.slice(0, -1));
         setError(null);
-      } else if (e.key === 'Enter' && pin.length >= 4) {
+      } else if (e.key === 'Enter' && pin.length >= 4 && !checking && cooldownSec <= 0) {
         void attemptVerify(pin);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [pushDigit, attemptVerify, pin, checking, cooldownSec]);
 
   const handleBiometric = async () => {
+    if (cooldownSec > 0) return;
     setError(null);
     try {
       const ok = await verifyBiometricUnlock(config);
-      if (ok) onUnlock();
+      if (ok) {
+        clearFailedPinAttempts();
+        onUnlock();
+      }
     } catch {
       setError('Biometric unlock cancelled or unavailable');
     }
   };
 
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+  const lockedOut = cooldownSec > 0;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[var(--bg-canvas)] px-6">
       <div className="flex w-full max-w-[300px] flex-col items-center text-center">
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="8.5" stroke="rgba(237,237,237,0.3)" strokeWidth="1.5" />
+          <circle cx="12" cy="12" r="8.5" stroke="#8c7e71" strokeWidth="1.5" />
           <circle cx="12" cy="12" r="3" fill="#e09a4e" />
         </svg>
         <h1 className="mt-4 font-display text-[24px] font-medium tracking-[-0.01em] text-[var(--text-primary)]">
           Katha is locked
         </h1>
         <p className="mt-1 text-[13px] text-[var(--text-muted)]">
-          Enter your PIN to listen and record
+          {lockedOut
+            ? `Try again in ${cooldownSec}s`
+            : 'Enter your PIN and press Unlock'}
         </p>
 
         {/* PIN dots */}
@@ -112,15 +145,16 @@ export function LockScreen({ config, onUnlock }: LockScreenProps) {
             <button
               key={d}
               type="button"
+              disabled={lockedOut || checking}
               onClick={() => pushDigit(d)}
-              className="flex h-13 items-center justify-center rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-card)] font-mono-num text-[18px] text-[var(--text-primary)] hover:bg-[var(--bg-raised)] active:scale-[0.97] transition-colors cursor-pointer"
+              className="flex h-13 items-center justify-center rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-card)] font-mono-num text-[18px] text-[var(--text-primary)] hover:bg-[var(--bg-raised)] disabled:opacity-40 active:scale-[0.97] transition-colors cursor-pointer"
             >
               {d}
             </button>
           ))}
           <button
             type="button"
-            disabled={!config.biometricId}
+            disabled={!config.biometricId || lockedOut}
             onClick={handleBiometric}
             aria-label="Unlock with biometrics"
             className="flex h-13 items-center justify-center rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-[var(--accent)] disabled:opacity-25 cursor-pointer transition-colors"
@@ -129,33 +163,34 @@ export function LockScreen({ config, onUnlock }: LockScreenProps) {
           </button>
           <button
             type="button"
+            disabled={lockedOut || checking}
             onClick={() => pushDigit('0')}
-            className="flex h-13 items-center justify-center rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-card)] font-mono-num text-[18px] text-[var(--text-primary)] hover:bg-[var(--bg-raised)] active:scale-[0.97] transition-colors cursor-pointer"
+            className="flex h-13 items-center justify-center rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-card)] font-mono-num text-[18px] text-[var(--text-primary)] hover:bg-[var(--bg-raised)] disabled:opacity-40 active:scale-[0.97] transition-colors cursor-pointer"
           >
             0
           </button>
           <button
             type="button"
+            disabled={lockedOut || checking}
             onClick={() => {
               setPin((p) => p.slice(0, -1));
               setError(null);
             }}
             aria-label="Delete digit"
-            className="flex h-13 items-center justify-center rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            className="flex h-13 items-center justify-center rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer transition-colors"
           >
             <Delete className="h-4.5 w-4.5" strokeWidth={1.5} />
           </button>
         </div>
 
-        {pin.length >= 4 && (
-          <button
-            type="button"
-            onClick={() => void attemptVerify(pin)}
-            className="mt-4 h-9 w-full rounded-[8px] bg-[var(--accent)] text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
-          >
-            Unlock
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={pin.length < 4 || checking || lockedOut}
+          onClick={() => void attemptVerify(pin)}
+          className="mt-4 h-9 w-full rounded-[8px] bg-[var(--accent)] text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer"
+        >
+          {checking ? 'Checking' : 'Unlock'}
+        </button>
       </div>
     </div>
   );

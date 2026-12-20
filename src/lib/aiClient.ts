@@ -2,6 +2,7 @@ import type { AppSettings, JournalEntry, RecapScope, RecapSummary } from '../typ
 import { formatLongDate } from './dateUtils';
 import { MOODS } from './moods';
 import { generateLocalRecap } from './recapEngine';
+import { validateEndpointUrl } from './security';
 
 interface AiRecapPayload {
   headline: string;
@@ -62,8 +63,11 @@ export function isAiProviderReady(settings: AppSettings): boolean {
 export async function checkProxyHealth(
   proxyUrl: string,
 ): Promise<{ ok: boolean; provider: string }> {
-  const base = (proxyUrl || 'http://127.0.0.1:8787').replace(/\/$/, '');
-  const res = await fetch(`${base}/health`);
+  const safeBase = validateEndpointUrl(proxyUrl || 'http://127.0.0.1:8787', 'Proxy URL').replace(
+    /\/$/,
+    '',
+  );
+  const res = await fetch(`${safeBase}/health`, { signal: AbortSignal.timeout(5_000) });
   if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
   return (await res.json()) as { ok: boolean; provider: string };
 }
@@ -71,9 +75,10 @@ export async function checkProxyHealth(
 async function blobToBase64(blob: Blob): Promise<string> {
   const buffer = await blob.arrayBuffer();
   const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
   let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
 }
@@ -101,11 +106,15 @@ export async function generateRecap(
 
   try {
     if (settings.aiProvider === 'proxy') {
-      const proxyBase = (settings.proxyUrl || 'http://127.0.0.1:8787').replace(/\/$/, '');
+      const proxyBase = validateEndpointUrl(
+        settings.proxyUrl || 'http://127.0.0.1:8787',
+        'Proxy URL',
+      ).replace(/\/$/, '');
       const res = await fetch(`${proxyBase}/recap`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt }),
+        signal: AbortSignal.timeout(60_000),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || `Proxy returned ${res.status}`);
@@ -139,6 +148,7 @@ export async function generateRecap(
             responseMimeType: 'application/json',
           },
         }),
+        signal: AbortSignal.timeout(60_000),
       });
       if (!res.ok) {
         throw new Error(`Gemini API returned ${res.status}`);
@@ -176,6 +186,7 @@ export async function generateRecap(
             { role: 'user', content: prompt },
           ],
         }),
+        signal: AbortSignal.timeout(60_000),
       });
       if (!res.ok) {
         throw new Error(`OpenAI API returned ${res.status}`);
@@ -214,12 +225,16 @@ export async function transcribeAudioWithCloud(
   }
 
   if (settings.aiProvider === 'proxy') {
-    const proxyBase = (settings.proxyUrl || 'http://127.0.0.1:8787').replace(/\/$/, '');
+    const proxyBase = validateEndpointUrl(
+      settings.proxyUrl || 'http://127.0.0.1:8787',
+      'Proxy URL',
+    ).replace(/\/$/, '');
     const audioBase64 = await blobToBase64(blob);
     const res = await fetch(`${proxyBase}/transcribe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ audioBase64, mimeType }),
+      signal: AbortSignal.timeout(60_000),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data?.error || `Proxy returned ${res.status}`);
@@ -239,6 +254,7 @@ export async function transcribeAudioWithCloud(
       method: 'POST',
       headers: { Authorization: `Bearer ${settings.apiKey.trim()}` },
       body: form,
+      signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) throw new Error(`Whisper API returned ${res.status}`);
     const data = await res.json();
@@ -266,6 +282,7 @@ export async function transcribeAudioWithCloud(
           },
         ],
       }),
+      signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) throw new Error(`Gemini API returned ${res.status}`);
     const data = await res.json();

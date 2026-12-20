@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Katha</string>
+    <string name="title_activity_main">Katha</string>
+    <string name="package_name">app.katha.journal</string>
+    <string name="custom_url_scheme">app.katha.journal</string>
+</resources>

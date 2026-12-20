@@ -88,6 +88,8 @@ export function SettingsModal({
     if (!open) return;
     setImportStatus(null);
     setLockStatus(null);
+    setVaultStatus(null);
+    setVaultPass('');
     setPinInput('');
     setNotifPermission(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
     void isBiometricSupported().then(setBioAvailable);
@@ -155,7 +157,7 @@ export function SettingsModal({
                 className="mt-1.5 h-9 w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
               >
                 {LANG_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value} className="bg-[#19191b]">
+                  <option key={opt.value} value={opt.value} className="bg-[#1b1714]">
                     {opt.label} ({opt.value})
                   </option>
                 ))}
@@ -226,7 +228,7 @@ export function SettingsModal({
                 type="button"
                 onClick={() => {
                   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-                    new Notification('Vesper — Evening check-in', {
+                    new Notification('Katha — Evening check-in', {
                       body: 'Ready to record one voice note for today.',
                     });
                   } else {
@@ -292,16 +294,16 @@ export function SettingsModal({
                   onChange={(e) => update('aiProvider', e.target.value as AiProvider)}
                   className="mt-1.5 h-9 w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                 >
-                  <option value="none" className="bg-[#19191b]">
+                  <option value="none" className="bg-[#1b1714]">
                     On-device analysis (no key required)
                   </option>
-                  <option value="proxy" className="bg-[#19191b]">
+                  <option value="proxy" className="bg-[#1b1714]">
                     Local proxy (npm run server · Whisper/Gemini)
                   </option>
-                  <option value="gemini" className="bg-[#19191b]">
+                  <option value="gemini" className="bg-[#1b1714]">
                     Google Gemini API (direct)
                   </option>
-                  <option value="openai" className="bg-[#19191b]">
+                  <option value="openai" className="bg-[#1b1714]">
                     OpenAI API (recaps + Whisper)
                   </option>
                 </select>
@@ -584,7 +586,7 @@ export function SettingsModal({
                 type="password"
                 value={vaultPass}
                 onChange={(e) => setVaultPass(e.target.value)}
-                placeholder="Passphrase for encrypt / decrypt"
+                placeholder="Passphrase (8+ characters to encrypt)"
                 autoComplete="off"
                 className="h-8 w-full rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
               />

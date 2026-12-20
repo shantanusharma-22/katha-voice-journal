@@ -29,6 +29,21 @@ loadDotEnv();
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
+const MAX_PROMPT_CHARS = 250_000;
+const UPSTREAM_TIMEOUT_MS = 60_000;
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/wave',
+  'audio/mp4',
+  'audio/m4a',
+  'audio/x-m4a',
+  'audio/ogg',
+  'audio/mpeg',
+  'audio/mp3',
+]);
 
 function activeProvider() {
   if (process.env.LOCAL_WHISPER_URL) return 'local-whisper';
@@ -37,9 +52,35 @@ function activeProvider() {
   return 'none';
 }
 
-function setCors(req, res) {
+function isAllowedOrigin(origin) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin || '');
+}
+
+function isAllowedHostHeader(hostHeader) {
+  if (!hostHeader) return false;
+  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(hostHeader);
+}
+
+function validateWhisperUrl(rawUrl) {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('LOCAL_WHISPER_URL must use http:// or https://');
+  }
+  return parsed.toString().replace(/\/$/, '');
+}
+
+function sanitizeAudioMime(mimeType) {
+  const base = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+  return ALLOWED_AUDIO_MIMES.has(base) ? base : 'audio/webm';
+}
+
+function setSecurityAndCors(req, res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Vary', 'Origin');
+
   const origin = req.headers.origin || '';
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+  if (origin && isAllowedOrigin(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -47,43 +88,60 @@ function setCors(req, res) {
 }
 
 function sendJson(res, status, data) {
+  if (res.headersSent) return;
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 }
 
+function makeHttpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
+    let settled = false;
     let total = 0;
     const chunks = [];
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
     req.on('data', (chunk) => {
+      if (settled) return;
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        reject(new Error('Payload too large'));
+        fail(makeHttpError(413, 'Payload too large'));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled) return;
       try {
+        settled = true;
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
-        reject(new Error('Invalid JSON body'));
+        reject(makeHttpError(400, 'Invalid JSON body'));
       }
     });
-    req.on('error', reject);
+    req.on('error', () => fail(makeHttpError(400, 'Request stream error')));
   });
 }
 
 async function transcribeViaProvider(audioBase64, mimeType) {
   const provider = activeProvider();
-  const cleanMime = String(mimeType || 'audio/webm').split(';')[0];
-  const ext = cleanMime.includes('wav') ? 'wav' : cleanMime.includes('mp4') ? 'm4a' : 'webm';
+  const cleanMime = sanitizeAudioMime(mimeType);
+  const ext = cleanMime.includes('wav') ? 'wav' : cleanMime.includes('mp4') || cleanMime.includes('m4a') ? 'm4a' : cleanMime.includes('ogg') ? 'ogg' : 'webm';
   const prompt =
     'Transcribe this voice journal recording verbatim. The speaker mixes English and Hindi (Hinglish). Keep every word in its original language without translating (English in Latin script, Hindi in Devanagari or natural Hinglish). Return only the transcript text.';
 
   if (provider === 'local-whisper') {
-    const baseUrl = process.env.LOCAL_WHISPER_URL.replace(/\/$/, '');
+    const baseUrl = validateWhisperUrl(process.env.LOCAL_WHISPER_URL);
     const buffer = Buffer.from(audioBase64, 'base64');
     const form = new FormData();
     form.append('file', new Blob([buffer], { type: cleanMime }), `note.${ext}`);
@@ -92,8 +150,9 @@ async function transcribeViaProvider(audioBase64, mimeType) {
     const res = await fetch(`${baseUrl}/v1/audio/transcriptions`, {
       method: 'POST',
       body: form,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`Local Whisper returned ${res.status}`);
+    if (!res.ok) throw makeHttpError(502, `Local Whisper returned ${res.status}`);
     const data = await res.json();
     return { text: String(data.text || '').trim(), provider };
   }
@@ -116,8 +175,9 @@ async function transcribeViaProvider(audioBase64, mimeType) {
           },
         ],
       }),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`Gemini returned ${res.status}`);
+    if (!res.ok) throw makeHttpError(502, `Gemini returned ${res.status}`);
     const data = await res.json();
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     return { text: String(text).trim(), provider };
@@ -136,13 +196,15 @@ async function transcribeViaProvider(audioBase64, mimeType) {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
       body: form,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`OpenAI Whisper returned ${res.status}`);
+    if (!res.ok) throw makeHttpError(502, `OpenAI Whisper returned ${res.status}`);
     const data = await res.json();
     return { text: String(data.text || '').trim(), provider };
   }
 
-  throw new Error(
+  throw makeHttpError(
+    503,
     'No provider configured in .env. Set LOCAL_WHISPER_URL, GEMINI_API_KEY, or OPENAI_API_KEY.',
   );
 }
@@ -161,8 +223,9 @@ async function recapViaProvider(prompt) {
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
       }),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`Gemini returned ${res.status}`);
+    if (!res.ok) throw makeHttpError(502, `Gemini returned ${res.status}`);
     const data = await res.json();
     return { text: data?.candidates?.[0]?.content?.parts?.[0]?.text || '', provider: 'gemini' };
   }
@@ -182,54 +245,105 @@ async function recapViaProvider(prompt) {
           { role: 'user', content: prompt },
         ],
       }),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`OpenAI returned ${res.status}`);
+    if (!res.ok) throw makeHttpError(502, `OpenAI returned ${res.status}`);
     const data = await res.json();
     return { text: data?.choices?.[0]?.message?.content || '', provider: 'openai' };
   }
-  throw new Error('Recap generation requires GEMINI_API_KEY or OPENAI_API_KEY in .env');
+  throw makeHttpError(503, 'Recap generation requires GEMINI_API_KEY or OPENAI_API_KEY in .env');
 }
 
 const server = http.createServer(async (req, res) => {
-  setCors(req, res);
+  setSecurityAndCors(req, res);
+
+  // Defend against DNS rebinding attacks targeting localhost services
+  if (!isAllowedHostHeader(req.headers.host)) {
+    sendJson(res, 403, { error: 'Forbidden host header' });
+    return;
+  }
+
+  // Block cross-origin requests from non-loopback websites
+  const origin = req.headers.origin;
+  if (origin && !isAllowedOrigin(origin)) {
+    sendJson(res, 403, { error: 'Forbidden origin' });
+    return;
+  }
+
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
     return;
   }
 
+  let pathname = '/';
   try {
-    if (req.method === 'GET' && req.url === '/health') {
+    pathname = new URL(req.url || '/', `http://${req.headers.host}`).pathname;
+  } catch {
+    sendJson(res, 400, { error: 'Invalid request URL' });
+    return;
+  }
+
+  try {
+    if (req.method === 'GET' && pathname === '/health') {
       sendJson(res, 200, { ok: true, provider: activeProvider() });
       return;
     }
-    if (req.method === 'POST' && req.url === '/transcribe') {
-      const body = await readJsonBody(req);
-      if (!body.audioBase64) {
-        sendJson(res, 400, { error: 'Missing audioBase64' });
+
+    if (req.method === 'POST') {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        sendJson(res, 415, { error: 'Expected Content-Type: application/json' });
         return;
       }
-      const result = await transcribeViaProvider(body.audioBase64, body.mimeType);
+    }
+
+    if (req.method === 'POST' && pathname === '/transcribe') {
+      const body = await readJsonBody(req);
+      if (
+        !body ||
+        typeof body.audioBase64 !== 'string' ||
+        body.audioBase64.length === 0 ||
+        !/^[A-Za-z0-9+/=\s]+$/.test(body.audioBase64)
+      ) {
+        sendJson(res, 400, { error: 'Missing or invalid audioBase64' });
+        return;
+      }
+      const cleanBase64 = body.audioBase64.replace(/\s+/g, '');
+      const result = await transcribeViaProvider(cleanBase64, body.mimeType);
       sendJson(res, 200, result);
       return;
     }
-    if (req.method === 'POST' && req.url === '/recap') {
+
+    if (req.method === 'POST' && pathname === '/recap') {
       const body = await readJsonBody(req);
-      if (!body.prompt) {
+      if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
         sendJson(res, 400, { error: 'Missing prompt' });
         return;
       }
-      const result = await recapViaProvider(String(body.prompt));
+      if (body.prompt.length > MAX_PROMPT_CHARS) {
+        sendJson(res, 413, { error: 'Prompt exceeds size limit' });
+        return;
+      }
+      const result = await recapViaProvider(body.prompt);
       sendJson(res, 200, result);
       return;
     }
+
     sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
-    sendJson(res, 500, { error: err instanceof Error ? err.message : 'Server error' });
+    const status = err && typeof err.status === 'number' ? err.status : 500;
+    const message =
+      err instanceof Error && err.name === 'TimeoutError'
+        ? 'Upstream transcription request timed out'
+        : err instanceof Error
+          ? err.message
+          : 'Server error';
+    sendJson(res, status, { error: message });
   }
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Vesper transcription proxy listening on http://${HOST}:${PORT}`);
+  console.log(`Katha transcription proxy listening on http://${HOST}:${PORT}`);
   console.log(`Configured provider: ${activeProvider()}`);
 });

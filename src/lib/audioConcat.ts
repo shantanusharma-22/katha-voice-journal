@@ -109,10 +109,11 @@ export async function appendAudioBlobs(
       merged: true,
     };
   } catch {
+    // Never silently delete the earlier segment if audio merging fails
     return {
-      blob: nextBlob,
-      mimeType: nextBlob.type || 'audio/webm',
-      duration: nextDuration,
+      blob: existingBlob,
+      mimeType: existingBlob.type || 'audio/webm',
+      duration: existingDuration,
       peaks: fallbackPeaks,
       merged: false,
     };

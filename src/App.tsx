@@ -179,6 +179,7 @@ export default function App() {
 
   // Keyboard shortcuts (Ctrl/Cmd+K for search, R to record on Today)
   useEffect(() => {
+    if (lockConfig && isLocked) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const inField =
@@ -211,7 +212,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, searchOpen, settingsOpen]);
+  }, [tab, searchOpen, settingsOpen, lockConfig, isLocked]);
 
   // Load cached AI recap when period/scope changes
   useEffect(() => {
@@ -250,9 +251,9 @@ export default function App() {
     [entries, todayKey],
   );
 
-  // Nightly reminder scheduler (checks every 30s while app is open)
+  // Nightly reminder scheduler (checks every 30s while app is open and unlocked)
   useEffect(() => {
-    if (!settings.reminderEnabled || todayEntry) {
+    if (!settings.reminderEnabled || todayEntry || (lockConfig && isLocked)) {
       if (todayEntry) setReminderBanner(false);
       return;
     }
@@ -269,7 +270,7 @@ export default function App() {
         saveSettings(updated);
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           try {
-            new Notification('Vesper — Evening check-in', {
+            new Notification('Katha — Evening check-in', {
               body: 'Record one short voice note before the day ends.',
             });
           } catch {
@@ -281,7 +282,7 @@ export default function App() {
     check();
     const id = window.setInterval(check, 30_000);
     return () => window.clearInterval(id);
-  }, [settings, todayEntry, todayKey]);
+  }, [settings, todayEntry, todayKey, lockConfig, isLocked]);
 
   const recentEntries = useMemo(
     () => entries.filter((e) => e.date !== todayKey).slice(0, 5),
@@ -349,16 +350,18 @@ export default function App() {
       if (prevBlob) {
         const merged = await appendAudioBlobs(
           prevBlob,
-          payload.blob,
-          payload.peaks,
+          savedBlob,
+          savedPeaks,
           existing.duration,
-          payload.duration,
+          savedDuration,
         );
         savedBlob = merged.blob;
         savedMime = merged.mimeType;
         savedDuration = Math.round(merged.duration);
         savedPeaks = merged.peaks;
-        mergedAudioNote = merged.merged ? 'Appended to today’s note' : 'Transcript merged';
+        mergedAudioNote = merged.merged
+          ? 'Appended to today’s note'
+          : 'Transcript merged · kept earlier audio';
       }
     }
 
@@ -424,9 +427,13 @@ export default function App() {
             transcriptionStatus: 'complete',
             updatedAt: Date.now(),
           };
-          await saveEntryWithAudio(updated);
-          setEntries((prev) => prev.map((e) => (e.date === updated.date ? updated : e)));
-          showToast('Transcript ready');
+          // Guard against clobbering a newer take or deleted note (check persisted record directly)
+          const latest = (await getAllEntries()).find((e) => e.date === entry.date);
+          if (latest && latest.updatedAt === entry.updatedAt) {
+            await saveEntryWithAudio(updated);
+            setEntries((prev) => prev.map((e) => (e.date === updated.date ? updated : e)));
+            showToast('Transcript ready');
+          }
         }
       } catch {
         showToast('Audio saved — cloud transcription failed');
@@ -667,6 +674,11 @@ export default function App() {
   ];
 
   const sampleCount = entries.filter((e) => e.isSample).length;
+
+  // Hard security gate: unmount all private journal DOM, audio, modals, and shortcuts while locked
+  if (lockConfig && isLocked) {
+    return <LockScreen config={lockConfig} onUnlock={() => setIsLocked(false)} />;
+  }
 
   if (showLanding) {
     return (
@@ -993,10 +1005,6 @@ export default function App() {
         onClearSamples={handleClearSamples}
         onRestoreSamples={handleRestoreSamples}
       />
-
-      {lockConfig && isLocked && (
-        <LockScreen config={lockConfig} onUnlock={() => setIsLocked(false)} />
-      )}
 
       {/* Quiet status toast */}
       {toast && (
