@@ -15,11 +15,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/shantanusharma-22/vesper-voice-journal.git"
+    "url": "https://github.com/shantanusharma-22/katha-voice-journal.git"
   },
-  "homepage": "https://github.com/shantanusharma-22/vesper-voice-journal#readme",
+  "homepage": "https://github.com/shantanusharma-22/katha-voice-journal#readme",
   "bugs": {
-    "url": "https://github.com/shantanusharma-22/vesper-voice-journal/issues"
+    "url": "https://github.com/shantanusharma-22/katha-voice-journal/issues"
   },
   "keywords": [
     "voice-journal",

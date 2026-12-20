@@ -4,9 +4,9 @@ A local-first, voice-only daily journaling app for **Web & Android** (plus an ed
 
 ## Download (`v2.0.1`)
 
-- **Android APK (5.14 MB, Android 8.0+ / API 26+):** [katha-voice-journal-v2.0.1.apk](https://github.com/shantanusharma-22/vesper-voice-journal/releases/download/v2.0.1/katha-voice-journal-v2.0.1.apk)
-- **Production Web Bundle (`.zip`):** [katha-voice-journal-v2.0.1-web.zip](https://github.com/shantanusharma-22/vesper-voice-journal/releases/download/v2.0.1/katha-voice-journal-v2.0.1-web.zip)
-- **All Releases:** https://github.com/shantanusharma-22/vesper-voice-journal/releases
+- **Android APK (5.14 MB, Android 8.0+ / API 26+):** [katha-voice-journal-v2.0.1.apk](https://github.com/shantanusharma-22/katha-voice-journal/releases/download/v2.0.1/katha-voice-journal-v2.0.1.apk)
+- **Production Web Bundle (`.zip`):** [katha-voice-journal-v2.0.1-web.zip](https://github.com/shantanusharma-22/katha-voice-journal/releases/download/v2.0.1/katha-voice-journal-v2.0.1-web.zip)
+- **All Releases:** https://github.com/shantanusharma-22/katha-voice-journal/releases
 
 > **Installing the Android APK:** Download `katha-voice-journal-v2.0.1.apk` on your phone, tap it, and enable **Install unknown apps** when prompted. The APK is signed with a debug keystore for easy sideloading; use a private release keystore via GitHub Secrets before publishing to Google Play.
 
