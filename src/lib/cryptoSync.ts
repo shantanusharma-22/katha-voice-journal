@@ -1,0 +1,214 @@
+import type { JournalEntry } from '../types';
+import { getAudioBlob } from './storage';
+
+const PBKDF2_ITERATIONS = 250_000;
+
+interface EncryptedEnvelope {
+  app: 'Vesper';
+  version: 1;
+  alg: 'AES-256-GCM';
+  kdf: 'PBKDF2-SHA256';
+  iterations: number;
+  salt: string;
+  iv: string;
+  ciphertext: string;
+  exportedAt: string;
+}
+
+export interface VaultAudioRecord {
+  date: string;
+  mimeType: string;
+  base64: string;
+}
+
+export interface VaultPayload {
+  app: 'Vesper';
+  version: 1;
+  exportedAt: string;
+  entries: JournalEntry[];
+  audio: VaultAudioRecord[];
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(b64);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function deriveKey(
+  passphrase: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number,
+): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(passphrase),
+    'PBKDF2',
+    false,
+    ['deriveKey'],
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt,
+      iterations,
+      hash: 'SHA-256',
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+export async function buildVaultPayload(
+  entries: JournalEntry[],
+  includeAudio = true,
+): Promise<VaultPayload> {
+  const audio: VaultAudioRecord[] = [];
+  if (includeAudio) {
+    for (const entry of entries) {
+      if (!entry.hasAudio) continue;
+      const blob = await getAudioBlob(entry.date);
+      if (!blob) continue;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      audio.push({
+        date: entry.date,
+        mimeType: blob.type || entry.mimeType || 'audio/webm',
+        base64: bytesToBase64(bytes),
+      });
+    }
+  }
+  return {
+    app: 'Vesper',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    entries,
+    audio,
+  };
+}
+
+export async function encryptVault(
+  payload: VaultPayload,
+  passphrase: string,
+): Promise<string> {
+  if (!passphrase || passphrase.length < 4) {
+    throw new Error('Use a passphrase of at least 4 characters');
+  }
+  const saltBuf = new ArrayBuffer(16);
+  const salt = new Uint8Array(saltBuf);
+  crypto.getRandomValues(salt);
+
+  const ivBuf = new ArrayBuffer(12);
+  const iv = new Uint8Array(ivBuf);
+  crypto.getRandomValues(iv);
+
+  const key = await deriveKey(passphrase, salt, PBKDF2_ITERATIONS);
+  const encoded = new TextEncoder().encode(JSON.stringify(payload));
+  const cipherBuffer = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+
+  const envelope: EncryptedEnvelope = {
+    app: 'Vesper',
+    version: 1,
+    alg: 'AES-256-GCM',
+    kdf: 'PBKDF2-SHA256',
+    iterations: PBKDF2_ITERATIONS,
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(new Uint8Array(cipherBuffer)),
+    exportedAt: payload.exportedAt,
+  };
+  return JSON.stringify(envelope, null, 2);
+}
+
+export async function decryptVault(
+  rawText: string,
+  passphrase: string,
+): Promise<{ entries: JournalEntry[]; audioMap: Map<string, Blob> }> {
+  let envelope: EncryptedEnvelope;
+  try {
+    envelope = JSON.parse(rawText) as EncryptedEnvelope;
+  } catch {
+    throw new Error('Invalid encrypted backup file');
+  }
+  if (envelope.alg !== 'AES-256-GCM' || !envelope.salt || !envelope.iv || !envelope.ciphertext) {
+    throw new Error('Unsupported encrypted backup format');
+  }
+  if (!passphrase) {
+    throw new Error('Enter the passphrase used to encrypt this backup');
+  }
+
+  const salt = base64ToBytes(envelope.salt);
+  const iv = base64ToBytes(envelope.iv);
+  const cipher = base64ToBytes(envelope.ciphertext);
+  const key = await deriveKey(passphrase, salt, envelope.iterations || PBKDF2_ITERATIONS);
+
+  let plainBuffer: ArrayBuffer;
+  try {
+    plainBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+  } catch {
+    throw new Error('Wrong passphrase or corrupted backup file');
+  }
+
+  const payload = JSON.parse(new TextDecoder().decode(plainBuffer)) as VaultPayload;
+  const audioMap = new Map<string, Blob>();
+  for (const rec of payload.audio || []) {
+    if (!rec.date || !rec.base64) continue;
+    audioMap.set(rec.date, new Blob([base64ToBytes(rec.base64)], { type: rec.mimeType || 'audio/webm' }));
+  }
+
+  const entries = (payload.entries || []).map((e) => ({
+    ...e,
+    hasAudio: audioMap.has(e.date) || Boolean(e.hasAudio),
+  }));
+  return { entries, audioMap };
+}
+
+export function downloadEncryptedVault(content: string): void {
+  const blob = new Blob([content], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `vesper-vault-${new Date().toISOString().slice(0, 10)}.vesper.enc`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function pushEncryptedSync(
+  syncUrl: string,
+  token: string,
+  encryptedJson: string,
+): Promise<void> {
+  const url = syncUrl.trim();
+  if (!url) throw new Error('Enter a sync endpoint URL');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token.trim()) headers.Authorization = `Bearer ${token.trim()}`;
+  const res = await fetch(url, { method: 'PUT', headers, body: encryptedJson });
+  if (!res.ok) throw new Error(`Sync endpoint returned ${res.status}`);
+}
+
+export async function pullEncryptedSync(syncUrl: string, token: string): Promise<string> {
+  const url = syncUrl.trim();
+  if (!url) throw new Error('Enter a sync endpoint URL');
+  const headers: Record<string, string> = {};
+  if (token.trim()) headers.Authorization = `Bearer ${token.trim()}`;
+  const res = await fetch(url, { method: 'GET', headers });
+  if (!res.ok) throw new Error(`Sync endpoint returned ${res.status}`);
+  return await res.text();
+}

@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Local environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor directories
+.vscode/
+.idea/
+
+# Local journal backups if placed in repo folder
+*.vesper.enc
+vesper-backup-*.zip
+vesper-journal-*.json
+vesper-journal-*.md
+vesper-reel-*.wav
