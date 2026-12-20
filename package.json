@@ -1,16 +1,37 @@
 {
-  "name": "vesper-voice-journal",
-  "version": "1.0.0",
+  "name": "katha-voice-journal",
+  "version": "2.0.0",
   "private": true,
-  "description": "Voice-first daily journaling app with local speech transcription, audio playback, calendar browsing, and monthly/year-end recaps.",
+  "description": "Katha (कथा) — Local-first, bilingual (English, Hindi & Hinglish) voice-only daily journal with editorial landing page, auto-categorization, encrypted backups, and audio highlight reels.",
+  "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "server": "node server/transcribe-proxy.mjs"
+    "server": "node server/transcribe-proxy.mjs",
+    "check:proxy": "node --check server/transcribe-proxy.mjs"
   },
-  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shantanusharma-22/vesper-voice-journal.git"
+  },
+  "homepage": "https://github.com/shantanusharma-22/vesper-voice-journal#readme",
+  "bugs": {
+    "url": "https://github.com/shantanusharma-22/vesper-voice-journal/issues"
+  },
+  "keywords": [
+    "voice-journal",
+    "journaling",
+    "hinglish",
+    "hindi",
+    "speech-to-text",
+    "local-first",
+    "indexeddb",
+    "pwa",
+    "react",
+    "vite"
+  ],
   "dependencies": {
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
